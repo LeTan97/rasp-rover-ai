@@ -1,0 +1,12 @@
+# Auto normalize line endings
+* text=auto
+
+# Always use LF
+*.js text eol=lf
+*.ts text eol=lf
+*.json text eol=lf
+*.sh text eol=lf
+
+# Always use CRLF
+*.bat text eol=crlf
+*.cmd text eol=crlf
