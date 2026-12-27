@@ -27,12 +27,13 @@ The AI Gateway is the communication coordinator between robot-side services and 
 
 ### 2.1. Communication Topology
 
-The system contains three robot-side containers and one remote AI Server.
+The system contains **four robot-side containers** and one external AI Server. The LiDAR container is an independent onboard service; it is not an additional Gateway gRPC endpoint by default.
 
 | Component | Role | gRPC Role |
 |---|---|---|
 | `rasprover_core` | Hardware control and safety | gRPC server |
 | `rasprover_vision` | Camera capture and image publication | gRPC server |
+| `rasprover_lidar` | D500 scan acquisition, ROS 2 `/scan` and diagnostics | No Gateway gRPC endpoint by default |
 | `rasprover_ai_gateway` | Audio I/O and communication coordinator | gRPC client |
 | AI Server | AI processing and agent orchestration | gRPC server |
 
@@ -42,7 +43,7 @@ The Gateway connects to three logical services:
 2. Core Robot Service.
 3. Remote AI Service.
 
-No additional ROS 2 bridge container is required.
+No additional ROS 2 bridge container is required. Core owns the onboard Expressive Behavior Controller and Behavior Arbiter; AI Gateway owns audio and future ReSpeaker DoA/VAD acquisition. The AI Server sends only high-level expression intent.
 
 ### 2.2. Image Flow
 
@@ -119,7 +120,7 @@ Audio Playback Buffer
 Speaker
 ```
 
-The AI Gateway exclusively owns microphone and speaker access.
+The AI Gateway exclusively owns the currently installed onboard microphone and speaker. A future ReSpeaker XVF3800 adapter also belongs here. The current onboard microphone has no verified DoA output. Future ReSpeaker DoA/VAD data would be a timestamped directional cue, not verified speaker identity or position; no new external gRPC service is required by default.
 
 ### 2.4. Robot Command Flow
 
@@ -155,7 +156,7 @@ The AI Server must never communicate directly with the ESP32.
 
 The AI Gateway must never access UART directly.
 
-All physical actions must pass through Core validation and local safety checks.
+All physical actions must pass through Core validation and local safety checks. Expressive LED patterns and pan-tilt gestures are executed by the Core Expressive Behavior Controller through existing validated LED/gimbal interfaces; neither AI Server nor Gateway may send raw PWM or UART commands.
 
 ## 3. Network and Endpoints
 
@@ -266,6 +267,8 @@ robot/
             ├── common.proto
             ├── media.proto
             ├── robot.proto
+            ├── expression.proto
+            ├── audio_perception.proto
             └── ai_session.proto
 ```
 
@@ -559,7 +562,7 @@ Core may publish high-frequency ROS 2 data locally while Gateway receives a lowe
 
 ### 10.1. Supported Command Types
 
-The first protocol version supports:
+The existing command envelope specifies:
 
 - Velocity control.
 - Stop.
@@ -609,7 +612,7 @@ message GimbalCommand {
 }
 ```
 
-Core must validate gimbal limits against the configured hardware limits.
+Core must validate gimbal limits against the configured hardware limits. The existing gRPC fields use degrees while ROS `GimbalCmd` units must be explicitly verified; perform a documented conversion at the Core boundary, never assume the firmware uses degrees.
 
 The AI Server must not assume that the mechanical range is identical across hardware revisions.
 
@@ -622,7 +625,7 @@ message LightCommand {
 }
 ```
 
-Values must be clamped to the supported firmware range.
+Values must be clamped to the supported firmware range. Do not assume `io4_value`/`io5_value` support continuous PWM dimming without firmware and wiring validation.
 
 The current hardware baseline identifies IO5 as connected to a physical robot light.
 
@@ -716,6 +719,136 @@ Core must return an immediate acceptance or rejection response.
 Acceptance does not mean physical execution has completed.
 
 The final execution state must be reported separately.
+
+## 10A. Expression and Audio Perception Protocol (API v1 Design)
+
+**Status:** This is the initial `rasprover.v1` design specification. The user confirms `robot/proto/` currently contains no files. The declarations below are the intended schema to create, **not deployed code**. ReSpeaker XVF3800 is future hardware and is **not installed**. Current audio input uses the existing onboard microphone via AI Gateway. DoA must be reported unavailable until a supported direction sensor is installed, configured and calibrated.
+
+### 10A.1. File Ownership and Routing
+
+- `expression.proto`: high-level expression intent, cancellation, and execution result, imported by `robot.proto` and `ai_session.proto`.
+- `audio_perception.proto`: optional voice-direction observation, imported by `ai_session.proto` only if external AI context needs it; a local Gateway-to-Core transport must be selected and documented before implementation.
+- AI Server sends **expression intents**, not raw LED PWM, gimbal angles or ESP32 JSON. AI Gateway forwards intents. Core hosts Expressive Behavior Controller and Behavior Arbiter, performs validation, and alone executes via approved ROS safety paths and UART bridge.
+- AI Gateway exclusively owns the current onboard ALSA microphone and speaker. Do not require ReSpeaker, DoA, beamforming, a new container or a new ROS dependency to operate API v1.
+
+### 10A.2. `expression.proto` (Proposed v1 Schema)
+
+```proto
+syntax = "proto3";
+package rasprover.v1;
+
+import "google/protobuf/timestamp.proto";
+import "rasprover/v1/common.proto";
+
+enum ExpressionKind {
+  EXPRESSION_KIND_UNSPECIFIED = 0;
+  EXPRESSION_IDLE = 1;
+  EXPRESSION_LISTEN = 2;
+  EXPRESSION_THINK = 3;
+  EXPRESSION_SPEAK = 4;
+  EXPRESSION_ACKNOWLEDGE = 5;
+  EXPRESSION_NOD = 6;
+  EXPRESSION_LOOK_AT_SPEAKER = 7;
+  EXPRESSION_RETURN_NEUTRAL = 8;
+}
+
+message ExpressionIntent {
+  Header header = 1;
+  string intent_id = 2;
+  ExpressionKind kind = 3;
+  float intensity = 4; // normalized [0,1], not PWM/servo value
+  google.protobuf.Timestamp expires_at = 5;
+  string target_event_id = 6; // optional direction event reference
+}
+
+message ExpressionCancel {
+  Header header = 1;
+  string intent_id = 2;
+  string reason = 3;
+}
+
+enum ExpressionState {
+  EXPRESSION_STATE_UNSPECIFIED = 0;
+  EXPRESSION_STATE_ACCEPTED = 1;
+  EXPRESSION_STATE_EXECUTING = 2;
+  EXPRESSION_STATE_COMPLETED = 3;
+  EXPRESSION_STATE_REJECTED = 4;
+  EXPRESSION_STATE_FAILED = 5;
+  EXPRESSION_STATE_CANCELLED = 6;
+  EXPRESSION_STATE_EXPIRED = 7;
+}
+
+message ExpressionResult {
+  Header header = 1;
+  string intent_id = 2;
+  ExpressionState state = 3;
+  string reason = 4;
+}
+```
+
+`ExpressionState` is defined locally in `expression.proto` to avoid circular imports with `robot.proto`. Keep state mapping to `CommandState` explicit in Core.
+
+- `EXPRESSION_LOOK_AT_SPEAKER` is a defined intent but must be rejected as unavailable while DoA is absent; no fake direction is permitted.
+- Other gestures and LED patterns are enabled only after hardware capability checks and explicit physical-test approval. `intensity` is advisory and must be clamped by Core.
+- Core rejects unknown, stale, unauthorized, duplicate or conflicting intents. `intent_id` provides idempotency; acceptance is not completion. Cancellation and priority preemption must be supported.
+
+### 10A.3. `audio_perception.proto` (Optional v1 Schema)
+
+```proto
+syntax = "proto3";
+package rasprover.v1;
+
+import "google/protobuf/timestamp.proto";
+import "rasprover/v1/common.proto";
+
+message VoiceDirectionEvent {
+  Header header = 1;
+  string event_id = 2;
+  float azimuth_deg = 3; // calibrated microphone-frame azimuth
+  bool speech_active = 4;
+  bool valid = 5;
+  google.protobuf.Timestamp valid_until = 6;
+  string frame_id = 7;
+  string calibration_id = 8;
+}
+```
+
+- This message is **optional in API v1**. It is not emitted by the current onboard microphone, which supplies audio but no verified DoA. The existing `AudioChunk`/`AudioFormat` stream remains the baseline.
+- Onboard VAD from AI Server/voice processing is distinct from hardware DoA. Do not invent `azimuth_deg=0` as a placeholder; absence means unavailable.
+- Future ReSpeaker integration must verify device variant, firmware mode, USB permissions, timestamping, zero-angle, handedness and transform. DoA is an azimuth cue, not speaker identity, range, elevation or confirmed person position.
+- Gateway and Core must reject stale/ambiguous directions and suppress tracking of robot playback. Pan-only orientation is the initial target; no tilt inference from DoA.
+
+### 10A.4. Required Additions to Existing v1 Messages
+
+The following **field numbers are reserved for the new design** and must be applied to actual `.proto` files when created. They do not modify the previously documented field meanings.
+
+```proto
+// In robot.proto: extend existing RobotCommand.oneof command
+// ExpressionIntent expression = 14;
+// ExpressionCancel cancel_expression = 15;
+
+// In ai_session.proto: extend existing AIMessage.oneof payload
+// ExpressionIntent expression_intent = 8;
+// ExpressionCancel expression_cancel = 9;
+// ExpressionResult expression_result = 10;
+
+// Optional future GatewayMessage.oneof payload:
+// VoiceDirectionEvent voice_direction = 8;
+```
+
+- AI-to-Gateway `expression_intent` and `expression_cancel` are forwarded to Core using `RobotCommand` envelope with the same IDs, timeout and authorization semantics; `ExpressionResult` returns Core's final state to AI Server.
+- Do not add `VoiceDirectionEvent` to active Gateway streaming until the future ReSpeaker feature is installed and explicitly enabled. Current voice capture continues with onboard microphone and existing audio messages.
+- To avoid duplicate or inconsistent results, define one canonical mapping between `ExpressionResult` and existing `CommandResult`. Maintain unique IDs across reconnects and do not replay physical gestures.
+- Core validates hardware state, calibrated limits, manual override, E-Stop, cooldown, expiration, and exclusive gimbal ownership. Priority: safety > manual > task-critical camera > speaker orientation > nod/expressions > idle.
+- The exact Core RPC service ownership and local Gateway-to-Core voice-event route must be validated against implementation before enabling DoA; do not assume this documentation proves the service exists.
+
+### 10A.5. Implementation and Acceptance Gates
+
+1. Create the six files in `robot/proto/rasprover/v1/`: `common.proto`, `media.proto`, `robot.proto`, `expression.proto`, `audio_perception.proto`, `ai_session.proto`.
+2. Verify imports, message field numbers, `oneof` uniqueness, state mapping and generated C++/Python bindings. The commented `oneof` additions above must be placed inside their respective messages when implementing.
+3. Implement baseline onboard microphone audio, robot commands and expression routing first. No ReSpeaker dependency in initial build or startup health checks.
+4. Test serialization, duplicate/expired intents, cancellation, E-Stop/manual preemption, disconnections, unavailable DoA, bounded queues and status reconciliation with mocks.
+5. Hardware tests of LED dimming and pan-tilt gestures require explicit Hardware Test Mode approval; ReSpeaker tests remain deferred until installation and calibration.
 
 ## 11. AI Session Protocol
 
@@ -1167,6 +1300,8 @@ Recommended implementation sequence:
 - Test emergency stop.
 - Test AI Server failure during motion.
 - Test bounded queue behavior under load.
+- Test v1 expression intent rejection/expiry/cancellation, arbitration, no replay, and manual/E-Stop preemption.
+- Verify that current onboard microphone works without ReSpeaker or DoA, and `look_at_speaker` fails as unavailable when no valid direction source exists.
 
 ## 21. Architecture Decision Summary
 
@@ -1190,6 +1325,11 @@ Recommended implementation sequence:
 | AI inference | Remote PC or Cloud |
 | Local ROS dependency in Gateway | None |
 | Physical command replay | Prohibited by default |
+| Onboard LiDAR | Separate `rasprover_lidar` container, ROS 2 `/scan`; no Gateway gRPC endpoint by default |
+| Expressive controller | Inside `rasprover_core`, behind safety and Behavior Arbiter (planned) |
+| Current microphone | Onboard microphone via AI Gateway, audio streaming only; no verified DoA |
+| ReSpeaker DoA/VAD | Future optional hardware; no direction events until installed and calibrated |
+| Expression transport | Initial v1 design includes high-level intents; `.proto` files not yet created |
 
 This document is the source of truth for communication contracts between robot-side services and the remote AI Server.
 

@@ -1,0 +1,63 @@
+syntax = "proto3";
+package rasprover.v1;
+
+import "rasprover/v1/common.proto";
+
+message ImageFrame {
+  Header header = 1;
+  uint32 width = 2;
+  uint32 height = 3;
+  string encoding = 4; // jpeg
+  bytes data = 5;
+  uint32 jpeg_quality = 6;
+  uint64 capture_timestamp_ns = 7;
+}
+message ImageStreamRequest {
+  string robot_id = 1;
+  uint32 target_fps = 2;
+  uint32 max_width = 3;
+  uint32 max_height = 4;
+  uint32 jpeg_quality = 5;
+  bool include_metadata = 6;
+}
+message ImageStreamStatus {
+  Status status = 1;
+  string message = 2;
+  uint32 actual_fps = 3;
+  uint64 frames_sent = 4;
+}
+service VisionService {
+  rpc StreamImages(ImageStreamRequest) returns (stream ImageFrame);
+  rpc GetStreamStatus(ImageStreamRequest) returns (ImageStreamStatus);
+}
+
+message AudioFormat {
+  string encoding = 1; // pcm_s16le
+  uint32 sample_rate_hz = 2; // default 16000
+  uint32 channels = 3; // default 1
+  uint32 bits_per_sample = 4; // default 16
+  uint32 chunk_duration_ms = 5; // default 20
+}
+message AudioChunk {
+  Header header = 1;
+  AudioFormat format = 2;
+  bytes data = 3;
+  uint64 sample_index = 4;
+  bool end_of_stream = 5;
+}
+message AudioInputControl {
+  bool enabled = 1;
+  AudioFormat format = 2;
+  bool voice_activity_detection = 3;
+}
+message AudioOutputControl {
+  bool enabled = 1;
+  uint32 playback_buffer_ms = 2;
+  float volume = 3;
+}
+message AudioPlaybackStatus {
+  string playback_id = 1;
+  Status status = 2;
+  string message = 3;
+  uint64 samples_played = 4;
+}

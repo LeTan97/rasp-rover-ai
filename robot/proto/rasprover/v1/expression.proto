@@ -1,0 +1,46 @@
+syntax = "proto3";
+package rasprover.v1;
+
+import "google/protobuf/timestamp.proto";
+import "rasprover/v1/common.proto";
+
+enum ExpressionKind {
+  EXPRESSION_KIND_UNSPECIFIED = 0;
+  EXPRESSION_IDLE = 1;
+  EXPRESSION_LISTEN = 2;
+  EXPRESSION_THINK = 3;
+  EXPRESSION_SPEAK = 4;
+  EXPRESSION_ACKNOWLEDGE = 5;
+  EXPRESSION_NOD = 6;
+  EXPRESSION_LOOK_AT_SPEAKER = 7;
+  EXPRESSION_RETURN_NEUTRAL = 8;
+}
+enum ExpressionState {
+  EXPRESSION_STATE_UNSPECIFIED = 0;
+  EXPRESSION_STATE_ACCEPTED = 1;
+  EXPRESSION_STATE_EXECUTING = 2;
+  EXPRESSION_STATE_COMPLETED = 3;
+  EXPRESSION_STATE_REJECTED = 4;
+  EXPRESSION_STATE_FAILED = 5;
+  EXPRESSION_STATE_CANCELLED = 6;
+  EXPRESSION_STATE_EXPIRED = 7;
+}
+message ExpressionIntent {
+  Header header = 1;
+  string intent_id = 2;
+  ExpressionKind kind = 3;
+  float intensity = 4; // normalized [0,1], never raw hardware units
+  google.protobuf.Timestamp expires_at = 5;
+  string target_event_id = 6; // optional; unavailable until DoA installed
+}
+message ExpressionCancel {
+  Header header = 1;
+  string intent_id = 2;
+  string reason = 3;
+}
+message ExpressionResult {
+  Header header = 1;
+  string intent_id = 2;
+  ExpressionState state = 3;
+  string reason = 4;
+}

@@ -7,16 +7,18 @@
             "Bash(pytest *)",
             "Bash(python -m pytest *)",
             "Bash(ruff check *)",
+            "Bash(gzip *)",
             "Read(./.env)",
             "Read(./.env.*)",
             "Read(./**/secrets/**)",
             "Edit(./.env)",
-            "Edit(./.env.*)"
+            "Edit(./.env.*)",
+            "Bash(docker *)"
         ],
         "ask": [
             "Bash(git push *)",
             "Bash(git reset *)",
-            "Bash(docker *)"
+            "Bash(ssh *)"
         ],
         "deny": []
     }

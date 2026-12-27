@@ -1,0 +1,18 @@
+syntax = "proto3";
+package rasprover.v1;
+
+import "google/protobuf/timestamp.proto";
+import "rasprover/v1/common.proto";
+
+// Future-only: ReSpeaker XVF3800 is NOT installed.
+// Current onboard microphone supports AudioChunk, not direction measurements.
+message VoiceDirectionEvent {
+  Header header = 1;
+  string event_id = 2;
+  float azimuth_deg = 3; // calibrated microphone frame
+  bool speech_active = 4;
+  bool valid = 5;
+  google.protobuf.Timestamp valid_until = 6;
+  string frame_id = 7;
+  string calibration_id = 8;
+}

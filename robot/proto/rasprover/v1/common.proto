@@ -1,0 +1,23 @@
+syntax = "proto3";
+package rasprover.v1;
+
+import "google/protobuf/timestamp.proto";
+
+message Header {
+  string robot_id = 1;
+  string session_id = 2;
+  string message_id = 3;
+  uint64 sequence_number = 4;
+  google.protobuf.Timestamp timestamp = 5;
+  string trace_id = 6;
+}
+
+enum Status {
+  STATUS_UNSPECIFIED = 0;
+  STATUS_OK = 1;
+  STATUS_ACCEPTED = 2;
+  STATUS_REJECTED = 3;
+  STATUS_BUSY = 4;
+  STATUS_UNAVAILABLE = 5;
+  STATUS_ERROR = 6;
+}

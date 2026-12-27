@@ -1,770 +1,554 @@
-# CLAUDE.md — RaspRover AI Agent
+# AI SERVER — CLAUDE CODE PROJECT INSTRUCTIONS
 
-## 1. Scope
+## 1. Project Overview
 
-This directory contains the external AI server for RaspRover.
+This repository contains the PC-side AI infrastructure for the RaspRover AI Companion.
 
-The AI server runs on a GPU-equipped PC and provides intelligence to the onboard robot over a local network.
+The AI Server runs on the main PC and provides:
 
-Its responsibilities include:
+- LangGraph-based AI Agent orchestration.
+- LLM inference.
+- Speech-to-Text (STT).
+- Text-to-Speech (TTS).
+- Face Detection, Tracking, and Recognition.
+- GPU Resource Management.
+- PostgreSQL-backed application data and LangGraph checkpoint persistence.
 
-- Large language model inference.
-- Vietnamese speech recognition.
-- Vietnamese speech synthesis.
-- Conversational orchestration.
-- Multimodal perception.
-- Person recognition and identity management.
-- Long-term memory.
-- Personality and behavior management.
-- High-level robot action planning.
-- Bidirectional gRPC communication with the robot.
+The AI Server communicates with Raspberry Pi through the gRPC interfaces defined in the Robot repository.
 
-The AI server does not directly control physical hardware.
+## 2. Host Runtime Architecture
 
-## 2. Hardware and Resource Constraints
+**IMPORTANT: AI applications do NOT run in Docker.**
 
-Target hardware:
+Only PostgreSQL runs in Docker.
 
-- NVIDIA RTX 5060 Ti.
-- 16 GB VRAM.
-
-The AI services share a limited GPU memory budget.
-
-Do not assume that all models can simultaneously consume their peak memory allocation.
-
-Account for:
-
-- Model weights.
-- KV cache.
-- CUDA runtime overhead.
-- Inference buffers.
-- Concurrent requests.
-- Temporary tensor allocations.
-- Vision models.
-- Operating system and driver overhead.
-
-Prefer predictable memory consumption over theoretical maximum model size.
-
-GPU resource management is a system-level concern, not an individual service concern.
-
-## 3. AI Inference Stack
-
-### LLM Brain
-
-- Model: Gemma-4-26B-A4B-it.
-- Quantization: `UD-IQ3_XXS`.
-- Engine: llama.cpp `llama-server`.
-- Default port: 8080.
-- Estimated model VRAM: Approximately 11.4 GB plus KV cache.
-- Role: Conversational reasoning, tool selection, high-level planning, and structured responses.
-
-Use the llama.cpp server API rather than loading the LLM directly into the Python agent process.
-
-Validate model architecture, quantization compatibility, server build, context length, and memory usage against the installed llama.cpp version.
-
-### Speech-to-Text
-
-- Model: PhoWhisper-medium.
-- Engine: faster-whisper.
-- Precision: int8 or float16.
-- Default port: 8001.
-- Estimated VRAM: Approximately 1.5 GB.
-- Role: Vietnamese speech transcription.
-
-Prefer streaming or bounded-chunk processing.
-
-Do not accumulate unbounded audio recordings.
-
-### Text-to-Speech
-
-- Model: VieNeu-TTS v3 Turbo.
-- Interface: OpenAI-compatible speech API.
-- Default port: 8002.
-- Estimated VRAM: Approximately 1 GB or CPU execution.
-- Role: Natural Vietnamese speech generation.
-
-Prefer incremental speech generation and playback to reduce perceived response latency.
-
-### Resource Policy
-
-If the combined GPU workload exceeds the available memory:
-
-1. Measure actual memory consumption.
-2. Reduce context length or concurrent requests.
-3. Evaluate lower-memory inference settings.
-4. Consider moving TTS to CPU.
-5. Evaluate sequential model scheduling.
-6. Change model quantization only after compatibility and quality evaluation.
-
-Do not silently replace the selected models or inference engines.
-
-## 4. Architecture Principles
-
-Keep inference services separate from agent orchestration.
-
-The Python agent should call inference services through explicit interfaces.
-
-Do not embed unrelated model-loading logic into the central agent.
-
-Prefer lightweight, typed service clients.
-
-Avoid introducing large agent frameworks unless they solve a demonstrated problem.
-
-Separate the following concerns:
-
-- Network transport.
-- Session management.
-- Model inference.
-- Conversation state.
-- Memory.
-- Perception.
-- Identity.
-- Tool execution.
-- Robot command authorization.
-- Logging and observability.
-
-## 5. Suggested Module Structure
-
-The source layout may evolve, but preserve clear module boundaries.
+All AI services, agents, model runtimes, and the GPU Resource Manager run directly as native host applications/processes.
 
 ```text
-ai-agent/
-├── CLAUDE.md
-├── pyproject.toml
-├── config/
-├── proto/
-├── src/
-│   └── rasprover_ai/
-│       ├── main.py
-│       ├── config.py
-│       ├── server/
-│       │   ├── grpc_server.py
-│       │   └── session.py
-│       ├── agent/
-│       │   ├── orchestrator.py
-│       │   ├── personality.py
-│       │   ├── context.py
-│       │   └── tools.py
-│       ├── inference/
-│       │   ├── llm_client.py
-│       │   ├── stt_client.py
-│       │   └── tts_client.py
-│       ├── perception/
-│       ├── memory/
-│       ├── identity/
-│       ├── robot/
-│       └── common/
-└── tests/
+PC AI SERVER (HOST OS)
+|
++-- LangGraph AI Agent
+|
++-- LLM Service
+|   +-- Provider adapter: local llama.cpp/Gemma or DeepSeek API
+|
++-- Voice Service
+|   +-- Speech-to-Text
+|   +-- Text-to-Speech
+|   +-- VAD
+|
++-- Face Vision Service
+|   +-- Face Detection
+|   +-- Face Tracking
+|   +-- Face Recognition
+|
++-- GPU Resource Manager
+|   +-- GPU Monitoring
+|   +-- Workload Scheduler
+|   +-- Model Lifecycle Coordinator
+|   +-- Adaptive Face Recognition Controller
+|
++-- PostgreSQL (Docker)
+|
++-- gRPC Client Connections
+    +-- Robot Core
+    +-- Robot Vision
+    +-- AI Gateway
 ```
 
-This is a recommended structure, not a requirement to create every module immediately.
+### Runtime Rules
 
-Create modules incrementally when their responsibilities become necessary.
+- Do not create Dockerfiles for AI applications.
+- Do not containerize LangGraph, LLM, Voice, Face Vision, or GPU Resource Manager.
+- Do not use Docker Compose to launch AI application processes.
+- Use native Python virtual environments and native executables.
+- PostgreSQL is the only component managed through Docker Compose.
+- AI applications must be independently startable, stoppable, and restartable.
+- Use systemd on Linux or an equivalent process supervisor on other host operating systems.
+- Do not assume a specific host OS unless the user confirms it. Prefer Linux-compatible implementation and document OS-specific differences.
 
-## 6. Communication Contract
-
-The canonical protocol is defined in:
+## 3. Suggested Repository Structure
 
 ```text
-robot/proto/
+ai-server/
+|
++-- CLAUDE.md
++-- README.md
++-- pyproject.toml
++-- .env.example
+|
++-- docker/
+|   +-- postgres/
+|       +-- docker-compose.yml
+|       +-- init/
+|
++-- config/
+|   +-- app.yaml
+|   +-- gpu_policy.yaml
+|   +-- llm.yaml
+|   +-- voice.yaml
+|   +-- face_vision.yaml
+|   +-- database.yaml
+|
++-- src/
+|   +-- rasprover/
+|       +-- common/
+|       |   +-- config.py
+|       |   +-- logging.py
+|       |   +-- grpc_clients.py
+|       |   +-- health.py
+|       |
+|       +-- agent/
+|       |   +-- graph.py
+|       |   +-- state.py
+|       |   +-- nodes/
+|       |   +-- tools/
+|       |   +-- memory/
+|       |   +-- cognitive/
+|       |   +-- conversation/
+|       |   +-- social_perception/
+|       |   +-- behavior/  # structured expression intents
+|       |
+|       +-- llm/
+|       |   +-- service.py
+|       |   +-- client.py
+|       |   +-- providers/  # local and deepseek
+|       |
+|       +-- voice/
+|       |   +-- service.py
+|       |   +-- stt/
+|       |   +-- tts/
+|       |   +-- vad/
+|       |
+|       +-- face_vision/
+|       |   +-- service.py
+|       |   +-- detection/
+|       |   +-- tracking/
+|       |   +-- recognition/
+|       |
+|       +-- gpu_manager/
+|       |   +-- service.py
+|       |   +-- gpu_monitor.py
+|       |   +-- scheduler.py
+|       |   +-- admission_controller.py
+|       |   +-- model_manager.py
+|       |   +-- face_controller.py
+|       |   +-- service_registry.py
+|       |   +-- metrics.py
+|       |
+|       +-- database/
+|           +-- models/
+|           +-- repositories/
+|           +-- migrations/
+|
++-- scripts/
+|   +-- start_all.py
+|   +-- stop_all.py
+|   +-- health_check.py
+|   +-- install_services.sh
+|   +-- install_dependencies.sh
+|
++-- systemd/
+|   +-- rasprover-agent.service
+|   +-- rasprover-llm.service
+|   +-- rasprover-voice.service
+|   +-- rasprover-face-vision.service
+|   +-- rasprover-gpu-manager.service
+|
++-- tests/
+|
++-- docs/
+    +-- AGENT_ORCHESTRATION.md
+    +-- MEMORY_AND_IDENTITY.md
+    +-- DATABASE.md
+    +-- VOICE_SERVICE.md
+    +-- FACE_VISION_SERVICE.md
+    +-- GPU_RESOURCE_MANAGER.md
 ```
 
-The AI server implements the gRPC server.
+This is the target organization. Preserve existing repository structure where practical and avoid unnecessary large-scale restructuring.
 
-The onboard AI gateway implements the gRPC client.
+## 4. Programming Standards
 
-The service uses bidirectional streaming:
+### Python
 
-```protobuf
-rpc StreamSession(stream RobotUpLink)
-    returns (stream ServerDownLink);
-```
+- Python 3.12.
+- Type hints for public functions and interfaces.
+- Pydantic for configuration and API schemas.
+- Asyncio for asynchronous service orchestration.
+- Structured logging.
+- Explicit exception handling.
+- Unit tests for core business logic.
+- Keep services modular and independently testable.
 
-### Robot Uplink
+### Code Quality
 
-Expected payload categories:
+- Avoid circular imports.
+- Avoid global mutable application state.
+- Use dependency injection for service dependencies.
+- Keep hardware-specific operations outside the Agent layer.
+- Do not put model inference logic inside LangGraph nodes.
+- Do not couple GPU scheduling logic to individual AI model implementations.
 
-- Audio frames.
-- Video frames.
-- Robot telemetry.
-- Battery state.
-- Odometry.
-- Gimbal state.
-- Optional DOA information.
+## 5. AI Agent Architecture
 
-### Server Downlink
+Use LangGraph for agent orchestration.
 
-Expected payload categories:
+The Agent is responsible for:
 
-- TTS audio.
-- Velocity requests.
-- Gimbal commands.
-- LED commands.
-- E-Stop commands.
+- Understanding user requests.
+- Managing conversation context.
+- Calling approved tools and services.
+- Coordinating LLM, Voice, and Face Vision capabilities.
+- Managing memory and identity context.
+- Producing structured decisions and responses.
 
-Before changing the contract:
+The Agent MUST NOT directly control motors or publish ROS 2 commands.
 
-- Inspect both server and robot implementations.
-- Preserve backward compatibility where practical.
-- Regenerate protobuf bindings.
-- Update tests and documentation.
-- Validate reconnect behavior.
-
-## 7. gRPC Session Management
-
-Each robot connection should have an explicit session lifecycle.
-
-Handle:
-
-- Connection establishment.
-- Robot identification.
-- Capability negotiation.
-- Authentication.
-- Streaming.
-- Heartbeats.
-- Cancellation.
-- Disconnects.
-- Reconnection.
-- Graceful shutdown.
-
-Use bounded queues for audio, video, telemetry, and outbound commands.
-
-Apply backpressure when consumers cannot keep up.
-
-Do not buffer unlimited media frames.
-
-For video, prefer the latest available frame over processing stale frames.
-
-For audio, preserve ordering and handle interruptions explicitly.
-
-Do not replay stale motion commands after reconnecting.
-
-## 8. Agent Orchestration
-
-Use LangGraph as the primary framework for AI agent orchestration.
-
-The agent orchestrator runs on the PC AI Server and coordinates the interaction between AI services, memory systems, and the robot through the gRPC gateway.
-
-### 8.1. Orchestrator Responsibilities
-
-The orchestrator is responsible for coordinating:
-
-- Incoming audio processing.
-- Speech-to-text transcription.
-- Conversation state management.
-- Short-term and long-term memory retrieval.
-- Perception and telemetry events from the robot.
-- LLM reasoning and response generation.
-- Tool selection and execution.
-- Text-to-speech synthesis.
-- Robot action requests.
-- Error handling and workflow recovery.
-
-LangGraph manages the workflow and state transitions. Individual services remain responsible for their own processing.
-
-### 8.2. Graph Design
-
-Design the agent workflow using explicit, modular, and maintainable graph nodes.
-
-Each node should have a clearly defined responsibility.
-
-Typical graph nodes include:
-
-- Speech recognition.
-- Context preparation.
-- Memory retrieval.
-- Perception processing.
-- LLM reasoning.
-- Tool routing.
-- Action validation.
-- Response generation.
-- Speech synthesis.
-- Memory update.
-
-Use conditional edges to route execution based on the current state and LLM decisions.
-
-Avoid unnecessary multi-agent architectures. Prefer a single well-structured agent graph with specialized tools unless multiple agents provide a clear architectural benefit.
-
-Do not implement the entire orchestration workflow inside a single monolithic coroutine.
-
-### 8.3. State Management
-
-Use a typed LangGraph state definition as the shared state between graph nodes.
-
-The agent state may contain:
-
-- Conversation messages.
-- Session and user identifiers.
-- Transcribed input.
-- Retrieved memory.
-- Perception context.
-- Robot telemetry.
-- Pending tool calls.
-- Requested robot actions.
-- Generated responses.
-- Execution status and errors.
-
-Keep the graph state lightweight and serializable.
-
-Do not store large audio buffers, raw camera frames, or other binary payloads directly in the graph state.
-
-Use explicit state transitions for long-running interactions, interruptions, and resumable workflows.
-
-### 8.4. Memory and Persistence
-
-Use PostgreSQL as the primary persistent storage backend.
-
-Use the LangGraph PostgreSQL checkpointer for persistent graph checkpoints.
-
-PostgreSQL is responsible for storing:
-
-- Conversation history.
-- Workflow checkpoints.
-- Persistent agent state.
-- Long-term memory.
-- User preferences.
-
-Separate temporary conversation context from persistent long-term memory.
-
-Retrieve only relevant memory before LLM inference to minimize unnecessary context usage and GPU memory pressure.
-
-Database credentials must be loaded from environment variables.
-
-Do not commit credentials or sensitive user data to the repository.
-
-### 8.5. Tool Execution
-
-Implement external capabilities as explicit LangGraph tools.
-
-Tools may provide access to:
-
-- Robot telemetry.
-- Camera observations.
-- Gimbal control.
-- Robot movement.
-- Memory operations.
-- Other approved external services.
-
-Keep tools small, deterministic, and independently testable.
-
-Validate tool arguments before execution.
-
-Apply appropriate timeouts and handle service failures gracefully.
-
-Do not allow arbitrary shell execution or unrestricted hardware access through agent tools.
-
-### 8.6. Robot Action Boundaries
-
-Separate conversational responses from physical robot action requests.
-
-The LLM must not directly publish ROS2 messages, access UART devices, or communicate directly with the ESP32.
-
-All physical action requests must follow this execution path:
-
-LLM → LangGraph Tool → gRPC Gateway → Robot Core → ESP32
-
-Validate physical action requests before forwarding them to the robot.
-
-The Robot Core remains the final authority for hardware safety and command execution.
-
-AI decisions must never override:
-
-- Emergency stop mechanisms.
-- Motor watchdog protection.
-- Battery protection.
-- Hardware command limits.
-- Robot Core safety constraints.
-
-### 8.7. Reliability and Recovery
-
-Handle failures at the appropriate workflow boundary.
-
-Do not restart the entire agent workflow when an individual service fails.
-
-Use bounded retries for recoverable operations.
-
-Support checkpoint-based recovery where appropriate.
-
-Do not automatically replay physical robot actions after recovery unless their execution status has been verified.
-
-Conversation processing should remain available whenever possible, even if non-essential tools or robot services are unavailable.
-
-Keep orchestration logic independent from the implementation details of individual AI services.
-
-
-## 9. Tool Execution and Physical Actions
-
-Expose only approved high-level robot capabilities.
-
-Examples:
-
-- `get_robot_status`
-- `stop_robot`
-- `request_gimbal_position`
-- `set_led_state`
-- `request_follow_person`
-- `request_return_to_safe_state`
-
-Each tool must define:
-
-- Input schema.
-- Preconditions.
-- Authorization requirements.
-- Timeout.
-- Expected response.
-- Failure behavior.
-
-Validate all tool arguments independently of the LLM.
-
-Reject:
-
-- Invalid numeric values.
-- NaN and infinity.
-- Unsupported actions.
-- Unauthorized targets.
-- Expired commands.
-- Excessive durations.
-- Commands outside configured limits.
-
-Do not generate arbitrary shell commands, UART payloads, or low-level motor commands from LLM output.
-
-The onboard safety node remains authoritative.
-
-## 10. Voice Interaction
-
-Primary language: Vietnamese.
-
-Design the speech pipeline around low latency and natural turn-taking.
-
-Expected flow:
+Physical robot actions must go through:
 
 ```text
-Robot microphone
-    -> gRPC audio stream
-    -> Voice activity detection
-    -> PhoWhisper transcription
-    -> Agent orchestration
-    -> LLM response
-    -> VieNeu-TTS
-    -> gRPC audio stream
-    -> Robot speaker
+AI Agent
+   |
+   v
+AI Gateway
+   |
+   v
+Robot Core
+   |
+   v
+ROS 2
+   |
+   v
+ESP32
 ```
+
+Robot Core owns physical safety validation.
+
+### 5.1 Cognitive and Companion Behavior
+
+Use modular Python components inside the existing LangGraph Agent, not new microservices. Keep the same pipeline for both LLM providers.
+
+- **Context Manager:** Assemble bounded dialogue, approved memories, current session and structured perception events.
+- **Personality Engine:** Maintain stable, configurable Vietnamese conversational character.
+- **Simulated Affective State:** Represent bounded expressive styles (calm, curious, attentive, playful); do not claim real emotions or infer users' feelings as facts.
+- **Memory System:** Separate working, episodic, semantic and relationship memory from LangGraph checkpoints.
+- **Natural Conversation:** Support streaming, VAD-based turn taking, barge-in, cancellation, STT uncertainty and TTS interruption recovery.
+- **Social Perception:** Consume structured person, attention and voice-direction events; treat identity and attention inference as uncertain.
+- **Motivation/Behavior Planner:** Default to reactive dialogue. Proactive interactions require opt-in, cooldown, frequency caps, quiet hours, do-not-disturb and opt-out.
+
+### 5.2 Memory Embedding and Retrieval
+
+- Use existing PostgreSQL with **pgvector**, not a separate vector database. Persist only consent-approved memories with user isolation, provenance, retention, correction and deletion controls.
+- Use `intfloat/multilingual-e5-small` via Sentence Transformers, default `EMBEDDING_DEVICE=cpu`; allow explicit `cuda` option after GPU Resource Manager admission. Never switch device automatically.
+- Use **384-dimensional**, normalized embeddings with cosine similarity. Prefix queries with `query: ` and stored memories with `passage: `; enforce the model input limit and record model/version.
+- Load the embedding model once per process. Run query embeddings on demand; process new or updated memory vectors through a bounded, retryable, idempotent queue. Keep SQL/text retrieval available while vectors are pending.
+- Store source memory and embedding vectors separately. Updates must invalidate/rebuild vectors; deletion must remove vectors and queued work. Re-embed on model/version changes.
+- Memory write: LLM candidate extraction -> deterministic consent/sensitivity/duplicate/contradiction validation -> PostgreSQL -> embedding job. Memory read: permission filter -> SQL/full-text/vector retrieval -> ranking -> bounded LLM context.
+- Never infer that local memory consent authorizes cloud transmission. Filter DeepSeek-bound memory context separately.
+- Benchmark real Vietnamese retrieval Recall@K, CPU latency and RAM usage before changing model or enabling CUDA.
+
+### 5.3 Expressive Behavior Integration (AI Server Responsibilities)
+
+The AI Server plans *intent*, not hardware execution. The robot-side `Expressive Behavior Controller` and `Behavior Arbiter` in `rasprover_core` own LED patterns, gimbal gesture execution, priority arbitration and safety. ReSpeaker DoA/VAD acquisition belongs to the robot AI Gateway. Follow `robot/CLAUDE.md` as the source of truth for onboard behavior.
+
+- Define a small **allowlist of high-level expression intents**: `idle`, `listen`, `think`, `speak`, `acknowledge`, `nod`, `look_at_speaker`, `return_neutral`. These are proposed semantic values, **not yet a committed protobuf/ROS contract**.
+- Produce typed, validated intents with intent ID, source, conversation/session ID, optional target reference, bounded intensity, expiration/deadline and cancellation token. The execution layer, not LLM output, validates permissions and expiry.
+- Never generate or transmit raw PWM, servo angles, UART JSON, ROS motion commands, or arbitrary animation scripts from LangGraph/LLM. Physical movement and LED execution must remain behind robot-side validation and exclusive ESP32 UART ownership.
+- Use conversational events to suggest expression: listening -> subtle LED pulse, thinking -> breathing, speaking -> steady, acknowledgment -> optional blink/nod. These mappings are configurable, not guaranteed hardware capabilities.
+- Separate **dialogue act** from **expression request**. LLM may suggest `acknowledge`, but deterministic policy decides whether any nod or LED animation is appropriate. Do not nod after every utterance or claim emotion detection.
+- Voice direction is a structured, timestamped, validity-checked DoA cue from ReSpeaker; do not treat it as a speaker identity, range, elevation or exact person location. AI Agent may request attention to a voice source but must not translate DoA directly into gimbal angles.
+- Do not require cloud inference for expression. On LLM/API outage, robot can keep conservative local idle/listening indicators; AI Server must not queue stale gestures for later execution.
+- Honor user preference, opt-out, quiet hours, do-not-disturb and ongoing manual control. Avoid initiating expressions when the user is not engaged or context is uncertain.
+- Respect robot priority ordering: safety/E-Stop, authorized manual control, task-critical camera use, voice orientation, gestures, idle. A robot-side rejection/cancellation is final; never retry blindly or attempt to bypass safety.
+- ReSpeaker and expressive movement features are **planned and hardware-unverified**. Until capabilities, calibration and safety checks are confirmed, keep physical expression disabled by default.
+- Before adding an expression message to `robot/proto/`, inspect existing contracts and update both sides, bindings, tests and documentation together. Do not invent transport fields or assume existing gRPC messages support these intents.
+- Test intent validation, expiry, cancellation, duplicate suppression, disconnection, no-action fallback, user opt-out and robot-side rejection with mocks; never claim physical validation without approved hardware tests.
+
+## 6. LLM Service
+
+Use a provider-independent LLM client for LangGraph. Configure `LLM_PROVIDER=local|deepseek`, default `local`, without automatic cloud fallback.
+
+- **Local:** Gemma-4-26B-A4B-it `UD-IQ3_XXS` via native llama.cpp at `127.0.0.1:8080`. Estimated weights approximately 11.4 GB are unverified; check actual runtime, context and VRAM.
+- **DeepSeek:** Configurable API model/HTTPS endpoint and `DEEPSEEK_API_KEY` secret from environment; handle errors, timeouts, rate limits, streaming and cancellation. Do not run llama.cpp solely for API mode.
+- Provide `.env.example` entries for `LLM_PROVIDER`, `LLM_LOCAL_MODEL`, `LLM_LOCAL_BASE_URL`, `DEEPSEEK_MODEL`, `DEEPSEEK_BASE_URL`, `DEEPSEEK_API_KEY`; never commit or log secrets.
+- Keep model inference out of LangGraph nodes. Check provider-specific tool calling and structured-output support; minimize and explicitly authorize cloud-bound data.
+- GPU Resource Manager schedules local inference only; `rasprover-llm` host process is required only in local mode.
+
+## 7. Voice Service
+
+The Voice Service runs natively on the host.
+
+Responsibilities:
+
+- Speech-to-Text.
+- Text-to-Speech.
+- Voice Activity Detection.
+- Streaming audio processing.
+- Barge-in and playback cancellation.
+
+Initial components:
+
+- STT: faster-whisper with PhoWhisper.
+- TTS: VieNeu-TTS v3 Turbo.
+- VAD: Silero VAD.
+
+Save model name in .env file
+
+Initial internal endpoint: `127.0.0.1:8001` for STT and `127.0.0.1:8002` for TTS, subject to the implementation and service configuration.
+
+Voice Service does not access Raspberry Pi ALSA devices directly.
+
+Microphone capture and speaker playback on the robot are handled by the Pi AI Gateway.
+
+Raw audio retention is disabled by default.
+
+## 8. Face Vision Service
+
+Face Vision runs natively on the host.
+
+Responsibilities:
+
+- Face detection.
+- Face tracking.
+- Face recognition.
+- Person identity association.
+- Recognition event generation.
+
+Initial design:
+
+- SCRFD face detector.
+- ArcFace embeddings.
+- ByteTrack tracking.
+- ONNX Runtime with CUDA execution provider and CPU fallback.
+
+Face Detection and Tracking must be independent of Face Recognition.
+
+Face Recognition frequency must be dynamically controlled by GPU Resource Manager.
+
+Unknown faces must not be permanently enrolled or retained by default.
+
+Any persistent unknown-face image or biometric data retention requires explicit authorization and appropriate consent.
+
+LangGraph receives structured recognition events, not raw embeddings or unrestricted camera frames.
+
+## 9. GPU Resource Manager
+
+GPU Resource Manager is a mandatory native host application.
+
+It is not a Docker container.
+
+Responsibilities:
+
+- Monitor GPU and VRAM through NVIDIA NVML.
+- Classify GPU pressure.
+- Coordinate GPU workload scheduling.
+- Apply admission control.
+- Coordinate model lifecycle operations through service APIs.
+- Dynamically adjust Face Recognition frequency.
+- Handle GPU pressure and OOM events.
+- Expose health and metrics endpoints.
+
+### 9.1 Monitoring
+
+Monitor:
+
+- GPU utilization.
+- VRAM used and free.
+- GPU temperature.
+- Power usage when available.
+- Per-process GPU memory when supported.
+
+Initial monitoring interval: 2 seconds.
+
+### 9.2 Scheduling
+
+Use a priority-based scheduler with bounded queues and timeouts.
+
+Initial priorities:
+
+1. Active voice interaction.
+2. LLM response generation.
+3. TTS preparation.
+4. Face Detection and Tracking.
+5. Face Recognition.
+6. Optional background tasks.
+
+The scheduler must not assume CUDA kernel preemption.
+
+### 9.3 Adaptive Face Recognition
+
+Initial intervals:
+
+| GPU Pressure | Recognition Interval |
+|---|---:|
+| NORMAL | 1 second |
+| MODERATE | 2 seconds |
+| HIGH | 5 seconds |
+| CRITICAL | 10 seconds |
+| EMERGENCY | Paused |
+
+These intervals are initial values and must be tuned using actual performance measurements.
+
+GPU Resource Manager controls global recognition policy through Face Vision service APIs.
+
+Face Vision owns per-track recognition state.
+
+Detection and Tracking must remain operational when Recognition is throttled, whenever sufficient resources are available.
+
+### 9.4 Resource Ownership
+
+- GPU Manager owns global scheduling and admission decisions.
+- Local LLM Service owns local model execution and generation lifecycle; DeepSeek inference is remote.
+- Voice Service owns audio inference operations.
+- Face Vision owns per-track state and recognition queues.
+- CUDA and the model runtimes own actual GPU memory allocation.
+
+Logical VRAM budgets do not physically isolate memory.
+
+## 10. PostgreSQL
+
+PostgreSQL (including pgvector) is the only Docker-managed component on the PC AI Server.
+
+Use Docker Compose exclusively for PostgreSQL and its persistent storage.
 
 Requirements:
 
-- Preserve audio ordering.
-- Support cancellation and interruption.
-- Handle partial utterances.
-- Separate audio transport from transcription.
-- Make sample rates and chunk sizes configurable.
-- Avoid storing raw audio by default.
-- Do not assume that an OpenAI-compatible endpoint necessarily provides true streaming audio without verifying its implementation.
-- Support graceful fallback when STT or TTS is unavailable.
+- Persistent Docker volume.
+- Health checks.
+- Automatic restart policy.
+- Database credentials loaded from environment variables.
+- No database credentials committed to Git.
 
-## 11. Vision and Perception
+All native applications connect to PostgreSQL through the host-accessible database endpoint.
 
-Vision processing is a PC-side responsibility.
+Suggested local connection:
 
-Potential capabilities:
-
-- Person detection.
-- Face detection.
-- Face recognition.
-- Object detection.
-- Person tracking.
-- Scene understanding.
-- Perception event generation.
-
-Do not run expensive inference on every received frame by default.
-
-Use configurable frame sampling and event-driven processing.
-
-Prefer lightweight perception events over forwarding full image data to the LLM.
-
-Example perception event:
-
-```json
-{
-  "event": "person_detected",
-  "track_id": "track_12",
-  "identity": null,
-  "confidence": 0.82,
-  "timestamp": "2026-01-01T12:00:00Z"
-}
+```text
+postgresql://<user>:<password>@127.0.0.1:5432/rasprover
 ```
 
-Separate temporary tracking identifiers from persistent person identities.
+Use separate schemas or clearly separated table ownership for:
 
-Do not treat a face-recognition score as proof of identity.
+- Application data.
+- Person and face identity data.
+- Voice session metadata.
+- LangGraph checkpoints.
+- Consent-managed memories and pgvector embeddings, stored separately.
 
-Require explicit enrollment and consent before persisting biometric information.
+Use PostgreSQL-backed LangGraph checkpointing.
 
-Do not implement unrestricted surveillance or continuous personal recording.
+Do not store raw audio, camera frames, or face embeddings without an explicit retention policy.
 
-## 12. Memory and Identity
+## 11. Configuration and Secrets
 
-Design the memory system as a modular, maintainable, and replaceable subsystem.
+- Store non-secret configuration in YAML, including embedding device/model and expression policy.
+- Store credentials and API keys in environment variables.
+- Provide `.env.example`.
+- Never commit `.env`.
+- Validate configuration during application startup.
+- Fail clearly when required dependencies are unavailable.
 
-Use PostgreSQL as the primary persistence backend and integrate it with LangGraph for agent state management and memory retrieval.
+Services should bind to loopback by default unless remote access is explicitly required.
 
-The memory system must remain independent from LLM inference, speech processing, and robot hardware control.
+## 12. Process Management
 
-### 12.1. Memory Architecture
+All AI services must support independent process management.
 
-Separate memory into the following categories:
+On Linux, provide systemd unit files.
 
-- Short-term memory.
-- Long-term structured memory.
-- Semantic memory.
-- Episodic memory.
-- Identity memory.
-- Agent state.
+Required services:
 
-Do not treat every conversation message as permanent memory.
+- `rasprover-agent`
+- `rasprover-llm` (local mode only)
+- `rasprover-voice`
+- `rasprover-face-vision`
+- `rasprover-gpu-manager`
 
-Store information according to its purpose, importance, ownership, and retention requirements.
+Provide:
 
-### 12.2. Short-Term Memory
+- Startup ordering.
+- Restart policies.
+- Health checks.
+- Graceful shutdown.
+- Structured logs.
+- Environment file configuration.
 
-Short-term memory represents the current interaction and active conversation context.
+GPU Resource Manager should start before GPU-dependent services when practical.
 
-It may contain:
+Other services must still start safely if GPU Manager is temporarily unavailable, using conservative local fallback policies.
 
-- Recent conversation messages.
-- Current user intent.
-- Temporary perception context.
-- Current robot telemetry.
-- Pending tool calls.
-- Intermediate reasoning context.
-- Active interaction state.
+Do not make PostgreSQL startup depend on AI application containers because no AI application containers should exist.
 
-Manage short-term workflow state through LangGraph.
+## 13. Networking
 
-Do not include unnecessary historical context in every LLM request.
+Prefer loopback for PC-internal service communication.
 
-Keep short-term memory lightweight to reduce inference latency, context usage, and GPU memory consumption.
+Initial endpoints:
 
-### 12.3. Long-Term Structured Memory
+| Service | Endpoint |
+|---|---|
+| LLM | `127.0.0.1:8080` |
+| STT | `127.0.0.1:8001` |
+| TTS | `127.0.0.1:8002` |
+| GPU Manager | `127.0.0.1:8090` |
+| PostgreSQL | `127.0.0.1:5432` |
 
-Use long-term structured memory for explicit and persistent information.
+Use configured host addresses and ports for gRPC communication with Raspberry Pi.
 
-Examples include:
+Do not expose internal management endpoints to the LAN unless required and protected.
 
-- User preferences.
-- Registered users.
-- Relationship context.
-- Important dates and events.
-- Personal settings.
-- Explicitly remembered facts.
-- Robot configuration preferences.
+## 14. Deployment Rules
 
-Prefer structured database records for information that requires exact retrieval or modification.
+Claude Code may:
 
-Each memory record should support:
+- Inspect and modify source code.
+- Create Python virtual environments.
+- Install dependencies.
+- Build native applications.
+- Start and stop AI application processes.
+- Create and update systemd unit files.
+- Start and manage PostgreSQL through Docker Compose.
+- Run software health checks.
+- Inspect logs and GPU metrics.
 
-- A unique identifier.
-- Data ownership.
-- Creation and update timestamps.
-- Source and provenance.
-- Memory category.
-- Retention or expiration metadata.
-- Deletion and correction.
+Claude Code must not assume that a Docker image is required for any AI service.
 
-### 12.4. Semantic Memory
+Physical robot operations remain subject to the separate hardware testing approval policy.
 
-Semantic memory represents information that may require similarity-based retrieval.
+## 15. Testing Requirements
 
-Potential use cases include:
+Before considering implementation complete:
 
-- Conversation summaries.
-- Related past experiences.
-- User interests.
-- Important contextual information.
-- Previously learned facts.
-
-Use PostgreSQL with the pgvector extension if vector-based retrieval is required.
-
-Keep the embedding model and retrieval implementation replaceable.
-
-Do not introduce a separate vector database unless PostgreSQL and pgvector no longer satisfy the system requirements.
-
-Semantic retrieval is optional during early development.
-
-Start with structured storage and introduce vector search only when it provides measurable value.
-
-### 12.5. Episodic Memory
-
-Episodic memory represents meaningful interactions and robot experiences over time.
-
-Examples
-
-## 13. Personality
-
-RaspRover should behave as a friendly, curious, concise, and helpful companion.
-
-Personality configuration should be separate from orchestration logic.
-
-The robot should:
-
-- Communicate naturally in Vietnamese.
-- Be honest about its limitations.
-- Ask for clarification when uncertain.
-- Avoid inventing memories or identities.
-- Avoid excessive or repetitive speech.
-- Respect user privacy.
-- Avoid claiming emotions or perceptions that it cannot substantiate.
-
-Personality must never override authorization or physical safety.
-
-## 14. Configuration
-
-Keep deployment configuration outside source code.
-
-Use environment variables or validated configuration files for:
-
-- Inference service endpoints.
-- Model names.
-- gRPC listening address.
-- Timeouts.
-- Queue sizes.
-- Audio parameters.
-- Video processing rates.
-- Memory locations.
-- GPU execution settings.
-- Logging levels.
-
-Never hardcode:
-
-- Credentials.
-- Private keys.
-- Personal information.
-- Machine-specific absolute paths.
-- Production IP addresses.
-
-## 15. Error Handling and Degraded Operation
-
-AI services may fail independently.
-
-Handle:
-
-- LLM timeouts.
-- STT failures.
-- TTS failures.
-- GPU out-of-memory errors.
-- Invalid model responses.
-- Malformed tool calls.
-- gRPC disconnects.
-- Database failures.
-- Interrupted audio playback.
-
-Do not crash the entire agent because one optional service is unavailable.
-
-When an AI service is unavailable:
-
-- Report the limitation.
-- Cancel affected tasks.
-- Release associated resources.
-- Do not replay stale physical commands.
-- Allow the onboard robot to remain in its safe state.
-
-Use bounded retries with backoff.
-
-Avoid infinite retry loops.
-
-## 16. Security and Privacy
-
-The local network must not be assumed to be trusted.
-
-Use explicit authentication and transport protection appropriate to the deployment.
-
-Do not expose inference endpoints publicly by default.
-
-Do not log:
-
-- Raw audio.
-- Camera frames.
-- Face embeddings.
-- Credentials.
-- Complete private conversations.
-
-Treat LLM output, retrieved memory, speech transcripts, and perception data as untrusted input.
-
-Protect the agent against prompt injection that attempts to:
-
-- Bypass safety rules.
-- Execute arbitrary code.
-- Access secrets.
-- Enroll identities without authorization.
-- Exfiltrate personal information.
-- Issue unauthorized physical actions.
-
-## 17. Python Standards
-
-- Use Python 3.12.
-- Use type annotations.
-- Prefer `asyncio` for network I/O.
-- Use typed request and response models.
-- Keep asynchronous boundaries explicit.
-- Avoid blocking the event loop.
-- Use dependency injection where it improves testability.
-- Use structured logging.
-- Write unit tests for orchestration and validation logic.
-- Mock inference services and gRPC clients in tests.
-- Do not require GPU access for ordinary unit tests.
-
-Use a virtual environment or containerized development environment.
-
-Do not install packages globally.
-
-## 18. Testing Strategy
-
-Test each layer independently:
-
-1. Configuration validation.
-2. Inference service clients.
-3. gRPC message handling.
-4. Session lifecycle.
-5. Agent orchestration.
-6. Tool argument validation.
-7. Command authorization.
-8. Memory retrieval.
-9. Audio interruption.
-10. Reconnect behavior.
-11. Resource limits.
-12. End-to-end integration.
-
-Use mocks for unit tests.
-
-Use actual model endpoints for inference integration tests.
-
-Do not require the physical robot for tests that can be performed with simulated clients.
-
-Measure:
-
-- First-token latency.
-- Speech transcription latency.
-- Time to first audio.
-- End-to-end response latency.
-- GPU memory usage.
-- Queue depth.
-- Frame age.
-- Reconnect recovery time.
-
-Do not claim real-time performance without measurements.
-
-## 19. Rules for Claude Code
-
-When working in `ai-agent/`:
-
-- Read this file and the root `CLAUDE.md`.
-- Preserve the selected inference stack.
-- Keep inference services separate from agent logic.
-- Do not add unnecessary agent frameworks.
-- Do not bypass the gRPC contract.
-- Do not implement direct hardware access.
-- Do not treat LLM output as trusted.
-- Do not introduce persistent personal data without a defined privacy model.
-- Do not silently change model names, quantization, ports, or VRAM assumptions.
-- Profile before making GPU-related architectural changes.
-- Report dependencies on unavailable models, services, or hardware.
-- Clearly distinguish implemented features from proposed features.
+- Unit-test agent orchestration.
+- Test PostgreSQL connectivity and persistence.
+- Test local LLM health, DeepSeek adapter failure modes and provider selection.
+- Test E5 query/passage prefixes, embedding dimensions, CPU/CUDA selection, pgvector retrieval, user isolation and vector deletion.
+- Test expression intent validation, expiry, cancellation, opt-out, duplicate suppression and robot-side rejection using mocks.
+- Test memory consent, correction, retention and cloud-context filtering.
+- Test STT and TTS independently.
+- Test Face Detection and Tracking independently of Recognition.
+- Test GPU monitoring.
+- Test scheduling and admission control.
+- Test dynamic recognition interval changes.
+- Test service restart and graceful shutdown.
+- Test GPU pressure recovery.
+- Verify that all AI services run as native host processes.
+- Verify that only PostgreSQL is running in Docker for this AI Server architecture.
+
+## 16. Development Principles
+
+1. Prefer simple, independently testable services.
+2. Keep AI inference separate from agent orchestration.
+3. Keep hardware control separate from AI decision-making.
+4. Make GPU resource management explicit.
+5. Degrade Face Recognition before sacrificing interactive responsiveness.
+6. Preserve active user interactions during GPU pressure whenever possible.
+7. Never assume estimated model memory usage is measured performance.
+8. Keep all resource policies configurable.
+9. Avoid unnecessary Docker adoption.
+10. Document architectural changes in the relevant files before implementation.
+
+---
+
+**Primary architectural constraint: PostgreSQL runs in Docker. All AI applications and agents run natively on the PC host.**

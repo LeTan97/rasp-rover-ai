@@ -4,12 +4,13 @@
 
 This document defines the Docker architecture for the RaspRover robot software running on Raspberry Pi 5.
 
-The robot software is split into three independent containers:
+The robot software is split into four independent containers:
 
 | Container | Base Image | Primary Language | Responsibility |
 |---|---|---|---|
 | `rasprover_core` | `rasprover_ros_base` | C++17 | Hardware communication, safety, odometry, TF2, battery monitoring |
 | `rasprover_vision` | `rasprover_ros_base` | C++17 | Camera capture, image processing, JPEG compression, ROS 2 image publication |
+| `rasprover_lidar` | `rasprover_ros_base` | C++17 | D500 LiDAR acquisition, scan publication, sensor diagnostics |
 | `rasprover_ai_gateway` | `python:3.12-slim` | Python 3.12 | Audio I/O, media transport, AI Server communication |
 
 The architecture prioritizes:
@@ -34,6 +35,7 @@ The architecture prioritizes:
 | Container Runtime | Docker Engine |
 | Main Controller | ESP32 |
 | Camera | USB camera |
+| LiDAR | D500 (installed) |
 | Audio Input | USB or supported microphone |
 | Audio Output | Raspberry Pi audio output or supported USB speaker |
 
@@ -53,7 +55,7 @@ Base image:
 
 `ros:jazzy-ros-base`
 
-This image provides the common build environment and shared ROS 2 dependencies used by both C++ containers.
+This image provides the common build environment and shared ROS 2 dependencies used by all C++ ROS containers.
 
 It should contain only dependencies that are genuinely shared.
 
@@ -67,7 +69,7 @@ Expected components:
 - ROS 2 C++ development dependencies.
 - Common ROS 2 message packages.
 - Common TF2 dependencies, if used by multiple packages.
-- Common system utilities required by both containers.
+- Common system utilities required by Core, Vision, and LiDAR.
 
 Recommended build tools:
 
@@ -171,7 +173,49 @@ The Vision container must not control motors or directly communicate with the ES
 
 If the camera becomes unavailable, Vision must report its degraded or unavailable state without affecting Core.
 
-### 3.4. rasprover_ai_gateway
+### 3.4. rasprover_lidar
+
+Image name:
+
+`rasprover_lidar`
+
+Base image:
+
+`rasprover_ros_base`
+
+Language:
+
+C++17, subject to the verified D500 ROS 2 driver interface.
+
+Main responsibilities:
+
+1. Initialize and communicate with the installed D500 LiDAR.
+2. Acquire and publish planar laser scans through ROS 2.
+3. Publish sensor health and connection diagnostics.
+4. Detect missing, stale or invalid scans.
+5. Apply verified sensor configuration, including frame ID, scan rate and angular/range settings.
+6. Recover from device disconnection when supported by the driver.
+
+Expected dependencies installed only in this image:
+
+- `rclcpp`
+- `sensor_msgs`
+- `diagnostic_msgs`
+- `diagnostic_updater`, if required
+- D500-specific driver and transport dependencies, after verification
+- `tf2_ros`, only if required by the selected integration
+
+The installed D500 communicates over UART TTL at an initially specified 230400 bps, but its physical connection to Raspberry Pi 5 is **D500 UART -> Audio Driver Board UART-to-USB interface -> Raspberry Pi USB -> Linux USB serial device -> rasprover_lidar**. The Audio Driver Board is the intermediary, not an ESP32 UART connection. Verify the board USB interface, Linux serial node, driver compatibility, and scan performance on the target before pinning dependencies. Do not assume the USB serial chipset or node name.
+
+The LiDAR container must not control motors, access the ESP32 UART, or bypass Core safety checks. It publishes sensor data; Core remains the authority for motion validation.
+
+The intended scan topic is `/scan`, using `sensor_msgs/msg/LaserScan`. The intended sensor frame is `laser_frame`; the transform from `base_link` to `laser_frame` must match the measured mounting position and orientation.
+
+LiDAR data is available to Core for obstacle-aware safety once the relevant safety logic is implemented and validated. Missing or stale scan data must be reported; motion modes that explicitly depend on LiDAR must fail safely. Do not assume that a healthy Docker container guarantees valid scans.
+
+LiDAR does not automatically enable SLAM, localization, mapping, or autonomous navigation. Those capabilities require separate architecture and validation.
+
+### 3.5. rasprover_ai_gateway
 
 Image name:
 
@@ -240,14 +284,14 @@ ros:jazzy-ros-base
         v
 rasprover_ros_base
         |
-        +-------------------------+
-        |                         |
-        v                         v
-rasprover_core             rasprover_vision
-                              |
-                              +-- OpenCV
-                              +-- V4L2 dependencies
-                              +-- cv_bridge (if needed)
+        +----------------------+----------------------+
+        |                      |                      |
+        v                      v                      v
+rasprover_core          rasprover_vision        rasprover_lidar
+                               |                      |
+                               +-- OpenCV             +-- D500 driver
+                               +-- V4L2               +-- Driver transport
+                               +-- cv_bridge (if needed)
 
 
 python:3.12-slim
@@ -261,7 +305,7 @@ rasprover_ai_gateway
         +-- Gateway application
 ```
 
-Core and Vision share the ROS base image but have separate application dependencies.
+Core, Vision and LiDAR share the ROS base image but have separate application dependencies.
 
 AI Gateway remains independent of the ROS base image.
 
@@ -281,12 +325,16 @@ robot/
 │   ├── vision/
 │   │   └── Dockerfile
 │   │
+│   ├── lidar/
+│   │   └── Dockerfile
+│   │
 │   └── ai-gateway/
 │       └── Dockerfile
 │
 ├── src/
 │   ├── rasprover_core/
-│   └── rasprover_vision/
+│   ├── rasprover_vision/
+│   └── rasprover_lidar/
 │
 ├── ai_gateway/
 │   ├── app/
@@ -304,7 +352,8 @@ Each Dockerfile must have one clear purpose.
 
 - Use `ros:jazzy-ros-base` as the ROS base.
 - Build `rasprover_ros_base` first.
-- Build Core and Vision from the shared ROS base.
+- Build Core, Vision and LiDAR from the shared ROS base.
+- Install the D500 driver and its dependencies only in the LiDAR image.
 - Install OpenCV only in Vision.
 - Build AI Gateway independently from `python:3.12-slim`.
 - Use multi-stage builds when they reduce final image size.
@@ -315,7 +364,7 @@ Each Dockerfile must have one clear purpose.
 
 ## 6. ROS 2 Runtime Configuration
 
-Core and Vision must run in the same ROS 2 communication environment.
+Core, Vision and LiDAR must run in the same ROS 2 communication environment.
 
 Recommended initial configuration:
 
@@ -328,7 +377,7 @@ environment:
 
 The Cyclone DDS implementation must be installed in the ROS images if selected.
 
-Use the same ROS domain configuration for both containers.
+Use the same ROS domain configuration for all ROS containers.
 
 The initial deployment may use Docker host networking to simplify ROS 2 DDS discovery.
 
@@ -343,6 +392,16 @@ Do not assume that container isolation automatically provides ROS 2 discovery.
 The final DDS configuration must be validated on the target Raspberry Pi.
 
 AI Gateway does not need to join the ROS 2 DDS domain.
+
+#### 6.1. Gateway-to-Core/Vision gRPC Networking
+
+The proposed Core and Vision gRPC endpoints are ports 50051 and 50052 respectively; the AI Server gRPC endpoint is port 50061. These are configurable design defaults from `robot/docs/GRPC_API.md`, not verified running listeners.
+
+**Important:** Docker Compose service-name DNS resolution must not be assumed when Core/Vision use `network_mode: host` and Gateway runs on a separate bridge network. The documented `CORE_GRPC_HOST=rasprover_core` and `VISION_GRPC_HOST=rasprover_vision` examples apply only when those names are resolvable on a shared Docker network.
+
+For the initial host-network ROS deployment, select and document one reachable local address for Core and Vision (for example, an explicitly configured host address), ensure Gateway can route to it, and restrict gRPC listener exposure to trusted robot-side clients. Do not blindly bind these endpoints to every LAN interface. Validate connectivity and access controls on the target Pi. A future all-bridge design requires separate DDS discovery validation before replacing host networking.
+
+The AI Gateway-to-AI Server connection uses a configurable LAN address and TLS as described in `robot/docs/GRPC_API.md`; do not assume the PC AI Server is a Docker service.
 
 ## 7. Hardware Device Access
 
@@ -390,7 +449,54 @@ The actual device path may vary.
 
 Camera permissions and the container user must be configured appropriately.
 
-### 7.3. Audio
+### 7.3. LiDAR
+
+LiDAR is owned exclusively by `rasprover_lidar`.
+
+**Confirmed physical wiring:** D500 UART TTL connects to the Audio Driver Board, which exposes the LiDAR connection to the Raspberry Pi over USB. The Pi-side transport is USB; the LiDAR driver is expected to communicate through the corresponding Linux serial interface if the board exposes one. This does not make LiDAR an ALSA audio device.
+
+**Pending verification:** Check the board's USB descriptors and actual serial node on the Pi. It may appear as `/dev/ttyUSB*` or `/dev/ttyACM*`; neither is guaranteed. Use `/dev/serial/by-id/` if it uniquely identifies the LiDAR interface; otherwise establish a stable, verified mapping. If the board exposes multiple interfaces, identify the LiDAR serial interface specifically and do not map unrelated audio or control interfaces.
+
+Read-only discovery commands on the Pi:
+
+```bash
+lsusb
+ls -l /dev/serial/by-id/ 2>/dev/null
+ls -l /dev/ttyUSB* /dev/ttyACM* 2>/dev/null
+```
+
+Illustrative Compose mapping **after** the actual host node is confirmed:
+
+```yaml
+services:
+  rasprover_lidar:
+    devices:
+      - ${LIDAR_HOST_DEVICE:?Set verified USB serial device}:/dev/lidar
+    environment:
+      LIDAR_DEVICE: /dev/lidar
+      LIDAR_BAUDRATE: "230400"
+      LIDAR_FRAME_ID: laser_frame
+      LIDAR_SCAN_TOPIC: /scan
+```
+
+`LIDAR_HOST_DEVICE` must resolve to the real character device, not an unverified path. Validate whether Docker Compose/device mapping resolves a `/dev/serial/by-id/` symlink correctly on the deployment host. Configure the selected driver to open `/dev/lidar` if supported. Grant only required serial-device permissions; do not use `privileged: true` by default. The LiDAR container alone owns this serial interface, while Core alone owns ESP32 `/dev/ttyAMA0`. Never mount the ESP32 UART in LiDAR or the LiDAR USB serial device in Core/AI Gateway.
+
+The Audio Driver Board may also provide audio interfaces, but **AI Gateway retains ownership of microphone/speaker audio**. Physical board sharing does not imply shared ownership of the LiDAR serial endpoint. Confirm interface separation and permissions on the actual Pi.
+
+device details:
+
+Scan Angle: 360° omnidirectional (divided into 16 data packets/revolution, 22.5° per packet)
+Measurement Range (Scanning Range): 0.08m – 12m (80mm – 12,000mm)
+Distance Resolution: 0.25 mm (dist_raw / 4.0)
+Sample Rate: ~5,000 points/sec (5 kHz)
+Scan Rate: 6.2 Hz (operating range: 5 Hz – 8 Hz, ~800 points/revolution)
+Angular Resolution: ~0.45°
+Communication Interface: D500 UART TTL through Audio Driver Board UART-to-USB interface to Raspberry Pi USB
+Baud Rate: 230400 bps
+Output Data: Scan angle (optically compensated), actual distance (mm), and reflected signal intensity (Signal Quality).
+
+
+### 7.4. Audio
 
 Microphone and speaker are owned exclusively by `rasprover_ai_gateway`.
 
@@ -418,6 +524,7 @@ The containers have clearly separated communication responsibilities.
 | Vision | Core | ROS 2 | Camera status and optional image metadata |
 | Core | AI Gateway | gRPC or documented local transport | Robot telemetry and approved command interface |
 | Vision | AI Gateway | gRPC or documented local transport | Compressed image stream |
+| LiDAR | Core | ROS 2 | Laser scans and sensor diagnostics for local safety and future navigation integration |
 | AI Gateway | AI Server | gRPC streaming | Audio, image, telemetry and AI responses |
 
 The exact gRPC service definitions must be documented separately in `GRPC_API.md`.
@@ -427,6 +534,8 @@ Avoid sending large image payloads through unnecessary intermediate conversions.
 Prefer encoding an image once and forwarding the encoded payload.
 
 For local image transport, evaluate latency, memory use and bandwidth before selecting the final implementation.
+
+Use sensor-data QoS for LiDAR scans, subject to compatibility with Core subscribers. Keep scan processing local; do not stream every scan to the AI Server by default.
 
 ## 9. Safety and Failure Isolation
 
@@ -442,6 +551,8 @@ The following rules are mandatory:
 6. AI Server disconnection must not cause uncontrolled robot movement.
 7. Restarting AI Gateway must not automatically replay previous physical commands.
 8. Hardware safety checks must remain local to the robot.
+9. LiDAR failure or stale scans must be visible to Core. Motion modes requiring LiDAR must reject or safely stop when valid scan data is unavailable.
+10. LiDAR must never directly command motors. Obstacle-stop thresholds, scan freshness limits, blind zones and braking behavior must be validated before enabling LiDAR-based motion protection.
 
 Docker health checks are useful for detecting process failures but are not substitutes for hardware watchdogs.
 
@@ -472,6 +583,8 @@ JPEG_QUALITY: 80
 
 These are initial configuration values, not fixed hardware guarantees.
 
+LiDAR acquisition rate, scan filtering and diagnostics must be configurable. Avoid unnecessary scan copies and unbounded queues. Select D500 scan rate and filtering only after verifying the driver and measuring performance on the Pi.
+
 ## 11. Configuration and Environment Variables
 
 Configuration must be supplied through environment variables or mounted configuration files.
@@ -498,6 +611,20 @@ CAMERA_HEIGHT: 480
 CAMERA_FPS: 20
 JPEG_QUALITY: 80
 ```
+
+### LiDAR
+
+```yaml
+ROS_DOMAIN_ID: 42
+LIDAR_DEVICE: /dev/lidar
+LIDAR_BAUDRATE: 230400  # initial specified UART setting; verify on hardware
+LIDAR_HOST_DEVICE: <VERIFIED_PI_USB_SERIAL_NODE>  # Compose host mapping, not an in-container path
+LIDAR_FRAME_ID: laser_frame
+LIDAR_SCAN_TOPIC: /scan
+LIDAR_SCAN_RATE: <VERIFIED_SCAN_RATE>
+```
+
+These are deployment placeholders, not confirmed D500 hardware settings. Configure the measured `base_link` to `laser_frame` transform separately. Use verified range, angle and freshness settings in the driver and Core safety configuration.
 
 ### AI Gateway
 
@@ -535,6 +662,7 @@ Examples:
 
 - Core: UART connection and ROS node readiness.
 - Vision: camera initialization and frame acquisition.
+- LiDAR: device connection, valid scan acquisition, scan freshness and diagnostics.
 - AI Gateway: audio initialization and AI Server connectivity.
 
 A failed remote AI connection should not cause Core to become unhealthy if the robot's local hardware control remains operational.
@@ -546,13 +674,15 @@ Recommended build order:
 1. Build `rasprover_ros_base`.
 2. Build `rasprover_core`.
 3. Build `rasprover_vision`.
-4. Build `rasprover_ai_gateway`.
-5. Start the containers.
-6. Verify ROS 2 discovery.
-7. Verify UART communication.
-8. Verify camera capture.
-9. Verify microphone and speaker access.
-10. Verify AI Server connectivity.
+4. Build `rasprover_lidar`.
+5. Build `rasprover_ai_gateway`.
+6. Start the containers.
+7. Verify ROS 2 discovery.
+8. Verify UART communication.
+9. Verify camera capture.
+10. Verify D500 device access, scan publication, scan freshness and frame transform.
+11. Verify microphone and speaker access.
+12. Verify AI Server connectivity.
 
 Example build commands:
 
@@ -570,6 +700,10 @@ docker build \
   -f docker/vision/Dockerfile .
 
 docker build \
+  -t rasprover_lidar:dev \
+  -f docker/lidar/Dockerfile .
+
+docker build \
   -t rasprover_ai_gateway:dev \
   -f docker/ai-gateway/Dockerfile .
 ```
@@ -584,7 +718,7 @@ Docker Compose is the primary orchestration mechanism for the robot-side contain
 
 It must define:
 
-- Three application services.
+- Four application services.
 - Image build configuration.
 - Restart policies.
 - Hardware device mappings.
@@ -594,7 +728,7 @@ It must define:
 - Health checks.
 - Logging limits.
 
-Use host networking for ROS 2 containers initially if required by DDS discovery.
+Use host networking for Core, Vision and LiDAR initially if required by DDS discovery.
 
 Do not use `privileged: true` unless a specific hardware requirement has been demonstrated and documented.
 
@@ -628,7 +762,7 @@ Production should:
 The architecture should allow future addition of:
 
 - Depth camera support.
-- LiDAR.
+- Additional LiDAR processing or navigation capabilities, such as SLAM and localization.
 - Additional sensors.
 - Alternative audio devices.
 - Hardware acceleration.
@@ -648,6 +782,13 @@ Do not expand the shared ROS base image with a dependency used by only one appli
 | Shared ROS language | C++17 |
 | Core base | `rasprover_ros_base` |
 | Vision base | `rasprover_ros_base` |
+| LiDAR base | `rasprover_ros_base` |
+| LiDAR hardware | D500, installed |
+| LiDAR ownership | LiDAR container only |
+| LiDAR output | `/scan` (`sensor_msgs/msg/LaserScan`) |
+| LiDAR frame | `laser_frame`, measured transform required |
+| LiDAR driver | To be verified and pinned |
+| LiDAR safety consumer | Core, after validation |
 | OpenCV | Vision image only |
 | AI Gateway base | `python:3.12-slim` |
 | AI Gateway language | Python 3.12 |
@@ -663,3 +804,13 @@ Do not expand the shared ROS base image with a dependency used by only one appli
 This document is the source of truth for Docker image responsibilities and dependency boundaries.
 
 Changes to the container architecture must be reflected here before implementation.
+
+### 18. Cross-Document Consistency and Implementation Gates
+
+- Repository-wide architecture: root `CLAUDE.md`; onboard ownership and hardware safety: `robot/CLAUDE.md`; AI host processes: `ai-agent/CLAUDE.md`; proposed gRPC design: `robot/docs/GRPC_API.md`; canonical wire schemas when implemented: `robot/proto/`.
+- This document is the Docker image/dependency-boundary source of truth only. It must not override the Core safety authority or invent unimplemented gRPC endpoints, protobuf bindings, or ROS topics.
+- The PC AI Server runs its AI applications natively; only PostgreSQL/pgvector is Docker-managed there. This document describes **robot-side** containers, not AI Server application containers.
+- Before creating Dockerfiles or Compose: verify the actual repository paths, the chosen Gateway-to-host network route, Core/Vision gRPC listener bindings, selected D500 driver and serial mapping, ROS middleware configuration, and hardware permissions. Do not infer that a documented design is already implemented.
+- Validate Compose syntax, ARM64 builds, gRPC reachability, DDS discovery, device isolation, and service-level health independently. A successful image build or container health check does not establish physical safety.
+- No privileged containers or broad device access by default. Physical hardware tests require explicit approval under the robot's hardware-testing policy.
+- Documentation consistency follow-up: references to `DOCKER_BASE_IMAGE_updated.md` in `robot/CLAUDE.md` should be changed to the actual canonical path of this document. This edit does not silently modify that separate file.

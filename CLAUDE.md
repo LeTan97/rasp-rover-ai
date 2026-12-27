@@ -13,6 +13,8 @@ The robot communicates with the AI server over a local network using bidirection
 
 The primary goal is to build a robot capable of natural Vietnamese voice interaction, visual perception, person recognition, long-term memory, and safe physical interaction with its environment.
 
+The companion experience should prioritize continuity across conversations, consistent personality, context-aware social interaction, natural turn-taking, and bounded, respectful initiative. These are simulated behaviors, not claims of human emotions or consciousness.
+
 The project prioritizes modularity, reliability, local inference, hardware safety, maintainability, and extensibility.
 
 ## 2. Repository Structure
@@ -43,18 +45,27 @@ The project prioritizes modularity, reliability, local inference, hardware safet
 - Operating system: Ubuntu Server 24.04 LTS ARM64.
 - Middleware: ROS 2 Jazzy.
 - Hardware abstraction: Stock Waveshare ESP32 firmware over UART JSON.
-- Deployment: Docker Compose.
+- Deployment: Docker Compose (Core, Vision, LiDAR, AI Gateway); only PostgreSQL is Docker-managed on the external AI Server.
+- Expressive hardware: chassis LED and 2-DOF ST3215 pan-tilt, with unverified brightness and gesture limits.
+- Planned audio upgrade: ReSpeaker XVF3800 for DoA/VAD and voice-direction cues; not yet installed or validated.
 - Robotics implementation: C++17 with `rclcpp`.
-- AI gateway implementation: Python 3.12 with `rclpy` and `grpcio`.
+- AI gateway implementation: Python 3.12 with `grpcio`; do not require `rclpy` inside AI Gateway by default. Use approved local interfaces to Core and Vision.
 
 ### External AI Server
 
 - Hardware: PC with NVIDIA RTX 5060 Ti 16 GB.
-- LLM: Gemma-4-26B-A4B-it, `UD-IQ3_XXS`, served through llama.cpp on port 8080.
+- LLM: Configurable provider: `local` (default, Gemma-4-26B-A4B-it `UD-IQ3_XXS` via llama.cpp on port 8080) or `deepseek` (DeepSeek API with configurable model and endpoint).
+- Both providers share the AI Agent cognitive, memory, and conversation layers; cloud mode must be explicitly selected and authorized.
 - STT: PhoWhisper-medium through faster-whisper on port 8001.
 - TTS: VieNeu-TTS v3 Turbo on port 8002.
 - Communication: Bidirectional gRPC streaming.
 - Primary interaction language: Vietnamese.
+- Memory Embedding:
+  - Model: intfloat/multilingual-e5-small.
+  - Default execution device: CPU.
+  - Optional execution device: CUDA GPU.
+  - Embedding dimension: 384.
+- Vector Storage: PostgreSQL in Docker with pgvector extension, cosine similarity and consent-managed vectors.
 
 ## 4. Architecture Boundaries
 
@@ -67,6 +78,15 @@ Maintain a strict separation of responsibilities:
 - All physical actions requested by the AI server must pass through the onboard safety layer.
 - Do not bypass ROS 2 safety nodes to publish directly to protected hardware interfaces.
 - Shared communication contracts must remain synchronized between both subsystems.
+- Expressive intents are proposed interface semantics, not yet a committed gRPC/protobuf contract. Inspect `robot/proto/` and update both subsystems, generated bindings, documentation and tests before implementation.
+- `ai-agent/` owns the memory embedding pipeline, semantic retrieval, and vector storage integration.
+- Embedding execution device must be configurable.
+- GPU embedding execution must be coordinated with the GPU Resource Manager.
+- `ai-agent/` owns Cognitive Layer decisions and high-level expressive intents, not LED PWM, servo positions, or direct hardware commands.
+- `robot/` owns the Expressive Behavior Controller, Behavior Arbiter, LED patterns, pan-tilt gestures, and all onboard safety checks.
+- Robot AI Gateway owns ReSpeaker audio/DoA/VAD acquisition when that hardware is installed; Core owns safe gimbal and LED execution.
+- Preserve existing Core UART ownership, gimbal safety topics, and approved LED interface; do not add direct ESP32 access to AI Gateway.
+
 
 ## 5. Development Principles
 
@@ -107,7 +127,10 @@ robot/ros2_ws/src/rasprover_msgs/
 
 Physical safety takes priority over conversational quality, latency, convenience, and AI autonomy.
 
-- Never allow an LLM to directly control motor PWM, UART, or ESP32 commands.
+- Never allow an LLM to directly control motor PWM, LED PWM, gimbal servo angles, UART, or ESP32 commands.
+- Expressive gestures require robot-side validation, cancellation, timeouts, calibrated mechanical limits, and priority arbitration. E-Stop, hardware protection, and authorized manual control always override expressive behavior.
+- Default unverified physical expression and DoA-driven tracking to disabled; require explicit approval and hardware validation before activation.
+- DoA indicates a sound-source azimuth, not identity, distance, elevation, or reliable person location. Reject stale, ambiguous, or uncalibrated cues.
 - Never bypass velocity limits, deadman timeouts, E-Stop, or battery protection.
 - A stale, malformed, unauthorized, or expired motion command must fail safely.
 - Network loss must not cause continued autonomous motion.
@@ -118,12 +141,22 @@ Physical safety takes priority over conversational quality, latency, convenience
 
 ## 8. AI and Data Privacy
 
-- Prefer local inference and local network communication.
+- Prefer local inference and local network communication by default.
+- DeepSeek API is optional and must never be activated as an implicit fallback from local inference.
+- Require explicit approval for cloud-bound conversation content; minimize transmitted context and do not send raw audio, images, identity information, or memory records without separate authorization.
 - Do not send audio, images, identity information, or conversation history to external cloud services without explicit approval.
 - Do not commit personal data, face embeddings, recordings, or conversation databases.
 - Design memory and identity features around consent, deletion, access control, and data minimization.
+- Distinguish working, episodic, semantic, and relationship memory; persist only justified, consented information with retention and deletion controls.
+- Treat inferred preferences, social context, and emotional cues as uncertain; avoid covert profiling or claiming to know a person's feelings.
+- Respect quiet hours, do-not-disturb settings, cooldowns, and explicit opt-out for proactive interaction and expressive behaviors.
 - Treat AI-generated actions as untrusted input requiring validation.
 - Do not allow prompt injection to override hardware safety or authorization rules.
+- Memory embeddings are derived from personal data
+  and must follow the same access control, consent,
+  retention, and deletion policies as source memories.
+- Deleting a memory must also delete its associated
+  embeddings.
 
 ## 9. Coding Standards
 
@@ -142,6 +175,7 @@ Physical safety takes priority over conversational quality, latency, convenience
 ### Configuration
 
 - Use environment variables for deployment-specific endpoints and secrets.
+- Configure `LLM_PROVIDER` (`local` or `deepseek`), model identifiers, endpoints, and timeouts externally; keep `DEEPSEEK_API_KEY` in secrets/environment only.
 - Use YAML for robot and service configuration where appropriate.
 - Do not hardcode IP addresses, credentials, serial devices, or model paths unless they are documented defaults and configurable.
 - Validate configuration at startup.
@@ -202,8 +236,10 @@ When an implementation differs from the documented architecture, explicitly iden
 3. Stable subsystem communication.
 4. Resource efficiency.
 5. Maintainability and testability.
-6. Natural AI interaction.
-7. Feature expansion.
+6. Natural, interruptible Vietnamese conversation and consistent companion behavior.
+7. Consent-based memory continuity and context-appropriate social interaction.
+8. Controlled initiative without compromising safety or user autonomy.
+9. Feature expansion.
 
 Always prefer a safe, explainable system over an opaque autonomous system.
 
@@ -211,4 +247,22 @@ Always prefer a safe, explainable system over an opaque autonomous system.
 ## 14. Operations & Developer CLI (`Makefile`)
 
 To simplify daily operation, debugging, and hardware testing over SSH, Claude Code MUST generate a root `Makefile` exposing intuitive target commands. All targets should wrap `docker compose` and ROS 2 CLI utilities cleanly.
+
+
+---
+
+## . AI Implementation Guardrails & Spec Clarification Protocol
+
+Before generating any source code, Dockerfiles, or configuration files, **Claude Code MUST adhere to the following validation workflow**:
+
+1. **Cross-Document Consistency Audit:**
+   - Check for conflicting requirements (e.g., mismatched ROS 2 topic names, inconsistent UART baud rates/JSON schemas, conflicting C++17 vs. C++20 standards, port/device path mismatches, or contradictory memory limits).
+
+2. **Interactive Clarification Before Coding:**
+   - If you detect **any ambiguity, missing edge-case behavior, or contradiction** across the `.md` files, **STOP and ask the user concise, targeted questions** to resolve them before writing implementation code.
+   - Present proposed default assumptions alongside your questions so the user can confirm quickly.
+
+3. **Self-Updating Documentation (Single Source of Truth):**
+   - Once the user confirms or clarifies any point, **you MUST update the relevant `.md` specification file(s) first** to reflect the agreed decision before proceeding with code generation.
+   - Ensure the `.md` files always remain the accurate, up-to-date Single Source of Truth for the project.
 

@@ -1,0 +1,29 @@
+services:
+  ros2_jazzy:
+    image: osrf/ros:jazzy-desktop
+    container_name: ros2_jazzy_gui
+    network_mode: host
+    ipc: host
+    stdin_open: true
+    tty: true
+    environment:
+      - ROS_DOMAIN_ID=42
+      - DISPLAY=${DISPLAY}
+      - WAYLAND_DISPLAY=${WAYLAND_DISPLAY}
+      - XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR}
+      - PULSE_SERVER=${PULSE_SERVER}
+      - LD_LIBRARY_PATH=/usr/lib/wsl/lib
+      # - MESA_D3D12_DEFAULT_ADAPTER_NAME=NVIDIA
+    volumes:
+      - /tmp/.X11-unix:/tmp/.X11-unix
+      - /mnt/wslg:/mnt/wslg
+      - /usr/lib/wsl:/usr/lib/wsl
+      - ./src:/root/ros2_ws/src
+    devices:
+      - /dev/dxg:/dev/dxg
+    working_dir: /root/ros2_ws
+    command: /bin/bash -c "echo 'source /opt/ros/jazzy/setup.bash' >> ~/.bashrc && exec bash"
+
+
+# docker exec -it ros2_jazzy_gui bash
+# rviz2
