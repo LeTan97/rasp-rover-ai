@@ -105,7 +105,7 @@ robot
 │   ├── cyclonedds.xml
 │   └── robot_params.yaml
 ├── docker
-│   ├── Docker-Compose.yml
+│   ├── compose.yml
 │   ├── Makefile
 │   ├── ai_gateway
 │   │   ├── Dockerfile
