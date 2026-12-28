@@ -1,0 +1,82 @@
+# Run from robot/docker. LiDAR and Gateway are staged behind profiles until built.
+services:
+  rasprover_core:
+    image: ${CORE_IMAGE:-rasprover_core:infra-arm64}
+    network_mode: host
+    environment:
+      ROS_DISTRO: jazzy
+      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:?ROS_DOMAIN_ID is required}
+      RMW_IMPLEMENTATION: rmw_cyclonedds_cpp
+      UART_DEVICE: /dev/ttyAMA0
+      UART_BAUDRATE: "115200"
+    devices:
+      - "${CORE_UART_DEVICE:-/dev/ttyAMA0}:/dev/ttyAMA0:rwm"
+    group_add:
+      - "${DIALOUT_GID:?DIALOUT_GID is required}"
+    init: true
+    restart: "no"
+    logging: &bounded_logs
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  rasprover_vision:
+    image: ${VISION_IMAGE:-rasprover_vision:infra-arm64}
+    network_mode: host
+    environment:
+      ROS_DISTRO: jazzy
+      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:?ROS_DOMAIN_ID is required}
+      RMW_IMPLEMENTATION: rmw_cyclonedds_cpp
+      CAMERA_DEVICE: /dev/video0
+      CAMERA_WIDTH: "640"
+      CAMERA_HEIGHT: "480"
+      CAMERA_FPS: "20"
+      IMAGE_FORMAT: jpeg
+      JPEG_QUALITY: "80"
+    devices:
+      - "${CAMERA_DEVICE:?CAMERA_DEVICE is required}:/dev/video0:rwm"
+    group_add:
+      - "${VIDEO_GID:?VIDEO_GID is required}"
+    init: true
+    restart: "no"
+    logging: *bounded_logs
+
+  rasprover_lidar:
+    profiles: [lidar]
+    image: ${LIDAR_IMAGE:-rasprover_lidar:infra-arm64}
+    network_mode: host
+    environment:
+      ROS_DISTRO: jazzy
+      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:?ROS_DOMAIN_ID is required}
+      RMW_IMPLEMENTATION: rmw_cyclonedds_cpp
+      LIDAR_DEVICE: /dev/lidar
+      LIDAR_BAUDRATE: "230400"
+      LIDAR_FRAME_ID: laser_frame
+      LIDAR_SCAN_TOPIC: /scan
+    devices:
+      - "${LIDAR_DEVICE:?LIDAR_DEVICE is required}:/dev/lidar:rwm"
+    group_add:
+      - "${DIALOUT_GID:?DIALOUT_GID is required}"
+    init: true
+    restart: "no"
+    logging: *bounded_logs
+
+  rasprover_ai_gateway:
+    profiles: [gateway]
+    image: ${GATEWAY_IMAGE:-rasprover_ai_gateway:infra-arm64}
+    # Bridge networking: do not assume DNS names of host-network services resolve.
+    environment:
+      CORE_GRPC_HOST: ${CORE_GRPC_HOST:?Set reachable host IP for Core gRPC}
+      CORE_GRPC_PORT: "50051"
+      VISION_GRPC_HOST: ${VISION_GRPC_HOST:?Set reachable host IP for Vision gRPC}
+      VISION_GRPC_PORT: "50052"
+      AI_SERVER_HOST: ${AI_SERVER_HOST:?Set AI server host}
+      AI_SERVER_PORT: "50061"
+    devices:
+      - "/dev/snd:/dev/snd:rwm"
+    group_add:
+      - "${AUDIO_GID:?AUDIO_GID is required}"
+    init: true
+    restart: "no"
+    logging: *bounded_logs

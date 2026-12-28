@@ -94,30 +94,73 @@ Shared-memory transport is an optimization, not an unconditional guarantee of ze
 ## 4. Expected Directory Structure
 
 ```text
-robot/
+robot
 ├── CLAUDE.md
-├── docker-compose.yml
-├── config/
+├── Note.md
+├── ai-gateway
+│   ├── app
+│   └── pyproject.toml
+├── config
+│   ├── ai_gateway.yaml
 │   ├── cyclonedds.xml
-│   ├── robot_params.yaml
-│   └── ai_gateway.yaml
-├── proto/
-│   └── robot_ai.proto
-├── docker/
-│   ├── ros-base/Dockerfile
-│   ├── core/Dockerfile
-│   ├── vision/Dockerfile
-│   ├── lidar/Dockerfile
-│   └── ai-gateway/Dockerfile
-├── src/
-│   ├── rasprover_core/
-│   │   └── expressive_behavior/  # proposed: arbiter, LED patterns, gimbal gestures
-│   ├── rasprover_vision/
-│   └── rasprover_lidar/
-└── ai_gateway/
-    ├── app/
-    ├── requirements.txt
-    └── pyproject.toml
+│   └── robot_params.yaml
+├── docker
+│   ├── Docker-Compose.yml
+│   ├── Makefile
+│   ├── ai_gateway
+│   │   ├── Dockerfile
+│   │   └── Makefile.mk
+│   ├── core
+│   │   ├── Dockerfile
+│   │   └── Makefile.mk
+│   ├── lidar
+│   │   ├── Dockerfile
+│   │   └── Makefile.mk
+│   ├── ros-base
+│   │   ├── Dockerfile
+│   │   └── Makefile.mk
+│   └── vision
+│       ├── Dockerfile
+│       └── Makefile.mk
+├── docs
+│   ├── DOCKER_BASE_IMAGE.md
+│   ├── ESP32_FIRMWARE_PROTOCOL.md
+│   ├── GRPC_API.md
+│   └── REMOTE_DEPLOYMENT_AND_HARDWARE_TESTING.md
+├── proto
+│   ├── CMakeLists.txt
+│   ├── README.md
+│   └── rasprover
+│       └── v1
+│           ├── ai_session.proto
+│           ├── audio_perception.proto
+│           ├── common.proto
+│           ├── expression.proto
+│           ├── media.proto
+│           └── robot.proto
+└── ros2_ws
+    └── src
+        ├── rasprover_core
+        │   ├── CMakeLists.txt
+        │   ├── LICENSE
+        │   ├── include
+        │   │   └── rasprover_core
+        │   ├── package.xml
+        │   └── src
+        ├── rasprover_lidar
+        │   ├── CMakeLists.txt
+        │   ├── LICENSE
+        │   ├── include
+        │   │   └── rasprover_lidar
+        │   ├── package.xml
+        │   └── src
+        └── rasprover_vision
+            ├── CMakeLists.txt
+            ├── LICENSE
+            ├── include
+            │   └── rasprover_vision
+            ├── package.xml
+            └── src
 ```
 
 Preserve this architecture when adding new features unless a change is explicitly justified.

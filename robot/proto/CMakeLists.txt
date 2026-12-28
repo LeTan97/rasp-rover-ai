@@ -3,8 +3,8 @@ project(rasprover_proto LANGUAGES CXX)
 
 # Standalone: cmake -S robot/proto -B build/proto && cmake --build build/proto
 # Or from an existing CMake project: add_subdirectory(robot/proto)
-find_package(Protobuf CONFIG REQUIRED)
-find_package(gRPC CONFIG REQUIRED)
+find_package(Protobuf REQUIRED)
+find_package(gRPC REQUIRED)
 
 set(PROTO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}")
 set(GEN_ROOT "${CMAKE_CURRENT_BINARY_DIR}/generated")
