@@ -77,7 +77,7 @@ Canonical paths, subject to checking the actual repository tree:
 robot/
   docker/
     ros-base/Dockerfile
-    ros-grpc-base/Dockerfile       # NEW
+    ros-grpc-base/Dockerfile      
     core/Dockerfile
     vision/Dockerfile
     lidar/Dockerfile

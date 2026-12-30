@@ -75,10 +75,10 @@ test-lidar-amd64: inspect-lidar-amd64
 
 # Creates source once. No build artifacts are shared between architectures.
 create-lidar-package:
-	@mkdir -p ../ros2_ws/src
-	@test ! -e ../ros2_ws/src/$(LIDAR_PACKAGE) || { echo 'ERROR: $(LIDAR_PACKAGE) already exists' >&2; exit 1; }
+	@mkdir -p ./ros2_ws/src
+	@test ! -e ./ros2_ws/src/$(LIDAR_PACKAGE) || { echo 'ERROR: $(LIDAR_PACKAGE) already exists' >&2; exit 1; }
 	$(LIDAR_DOCKER) run --rm --platform linux/amd64 \
 	  --user "$$(id -u):$$(id -g)" \
-	  -v "$$(realpath ../ros2_ws/src):/workspace/ros2_ws/src" \
+	  -v "$$(realpath ./ros2_ws/src):/workspace/ros2_ws/src" \
 	  -w /workspace/ros2_ws/src --entrypoint bash "$(LIDAR_BASE_AMD64)" \
 	  -c 'source /opt/ros/jazzy/setup.bash && ros2 pkg create "$(LIDAR_PACKAGE)" --build-type ament_cmake --license Apache-2.0 --dependencies rclcpp sensor_msgs diagnostic_msgs'

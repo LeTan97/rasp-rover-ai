@@ -71,13 +71,13 @@ test-core-amd64: inspect-core-amd64
 .PHONY: create-core-package
 
 create-core-package:
-	@mkdir -p ../ros2_ws/src
-	@test ! -e ../ros2_ws/src/rasprover_core || \
+	@mkdir -p ./ros2_ws/src
+	@test ! -e ./ros2_ws/src/rasprover_core || \
 		{ echo "ERROR: rasprover_core already exists"; exit 1; }
 	docker run --rm \
 		--platform linux/amd64 \
 		--user "$$(id -u):$$(id -g)" \
-		-v "$$(realpath ../ros2_ws/src):/workspace/ros2_ws/src" \
+		-v "$$(realpath ./ros2_ws/src):/workspace/ros2_ws/src" \
 		-w /workspace/ros2_ws/src \
 		--entrypoint bash \
 		rasprover_ros_grpc_base:dev-amd64 \

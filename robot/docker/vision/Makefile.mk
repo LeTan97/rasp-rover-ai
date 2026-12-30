@@ -86,13 +86,13 @@ test-vision-amd64: inspect-vision-amd64
 .PHONY: create-vision-package
 
 create-vision-package:
-	@mkdir -p ../ros2_ws/src
-	@test ! -e ../ros2_ws/src/rasprover_vision || \
+	@mkdir -p ./ros2_ws/src
+	@test ! -e ./ros2_ws/src/rasprover_vision || \
 		{ echo "ERROR: rasprover_vision already exists"; exit 1; }
 	docker run --rm \
 		--platform linux/amd64 \
 		--user "$$(id -u):$$(id -g)" \
-		-v "$$(realpath ../ros2_ws/src):/workspace/ros2_ws/src" \
+		-v "$$(realpath ./ros2_ws/src):/workspace/ros2_ws/src" \
 		-w /workspace/ros2_ws/src \
 		--entrypoint bash \
 		rasprover_ros_grpc_base:dev-amd64 \

@@ -5,10 +5,10 @@ OUTPUT_FILE="ask-ai.txt"
 # Clear/initialize the output file before starting
 > "$OUTPUT_FILE"
 
-echo "Searching for .md files in the current directory..."
+echo "Searching for .md .proto files in the current directory..."
 
 # Store all found files into an array, sorted by path length ascending
-mapfile -d '' files < <(find . -type f -name "*.md" \
+mapfile -d '' files < <(find . -type f \( -name "*.md" -o -name "*.proto" \)  \
     -not -name "Note.md" \
     -not -name "ESP32_FIRMWARE_PROTOCOL.md" \
     -not -name "REMOTE_DEPLOYMENT_AND_HARDWARE_TESTING.md" \
