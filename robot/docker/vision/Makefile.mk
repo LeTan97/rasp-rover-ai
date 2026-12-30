@@ -3,13 +3,13 @@
 
 VISION_MK_DIR := $(dir $(lastword $(MAKEFILE_LIST)))
 VISION_DOCKERFILE ?= $(VISION_MK_DIR)Dockerfile
-VISION_BUILD_CONTEXT ?= ../..
+VISION_BUILD_CONTEXT ?= ../.
 VISION_IMAGE_NAME ?= rasprover_vision
 VISION_AMD64_TAG ?= infra-amd64
 VISION_ARM64_TAG ?= infra-arm64
 VISION_PACKAGE ?= rasprover_vision
-VISION_BASE_AMD64 ?= rasprover_ros_base:dev-amd64
-VISION_BASE_ARM64 ?= rasprover_ros_base:jazzy-arm64
+VISION_BASE_AMD64 ?= rasprover_ros_grpc_base:dev-amd64
+VISION_BASE_ARM64 ?= rasprover_ros_grpc_base:jazzy-arm64
 VISION_BUILDER ?= default
 VISION_BUILD_PROGRESS ?= plain
 VISION_DOCKER ?= $(if $(DOCKER),$(DOCKER),docker)
@@ -95,7 +95,7 @@ create-vision-package:
 		-v "$$(realpath ../ros2_ws/src):/workspace/ros2_ws/src" \
 		-w /workspace/ros2_ws/src \
 		--entrypoint bash \
-		rasprover_ros_base:dev-amd64 \
+		rasprover_ros_grpc_base:dev-amd64 \
 		-c 'source /opt/ros/jazzy/setup.bash && \
 		    ros2 pkg create rasprover_vision \
 		      --build-type ament_cmake \

@@ -3,7 +3,7 @@
 
 AI_GATEWAY_MK_DIR := $(dir $(lastword $(MAKEFILE_LIST)))
 AI_GATEWAY_DOCKERFILE ?= $(AI_GATEWAY_MK_DIR)Dockerfile
-AI_GATEWAY_BUILD_CONTEXT ?= ../..
+AI_GATEWAY_BUILD_CONTEXT ?= ../.
 AI_GATEWAY_IMAGE ?= rasprover_ai_gateway
 AI_GATEWAY_AMD64_TAG ?= infra-amd64
 AI_GATEWAY_ARM64_TAG ?= infra-arm64

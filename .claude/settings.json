@@ -8,11 +8,11 @@
             "Bash(python -m pytest *)",
             "Bash(ruff check *)",
             "Bash(gzip *)",
-            "Read(./.env)",
-            "Read(./.env.*)",
-            "Read(./**/secrets/**)",
-            "Edit(./.env)",
-            "Edit(./.env.*)",
+            "Read(**/.env)",
+            "Read(**/.env.*)",
+            "Read(**/secrets/**)",
+            "Edit(**/.env)",
+            "Edit(**/.env.*)",
             "Bash(docker *)"
         ],
         "ask": [
@@ -20,6 +20,9 @@
             "Bash(git reset *)",
             "Bash(ssh *)"
         ],
-        "deny": []
+        "deny": [
+            "Read(**/ask-ai*)",
+            "Edit(**/ask-ai*)"
+        ]
     }
 }

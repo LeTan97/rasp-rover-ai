@@ -5,12 +5,12 @@
 
 CORE_MK_DIR := $(dir $(lastword $(MAKEFILE_LIST)))
 CORE_DOCKERFILE ?= $(CORE_MK_DIR)Dockerfile
-CORE_BUILD_CONTEXT ?= ../..
+CORE_BUILD_CONTEXT ?= ../.
 CORE_IMAGE ?= rasprover_core
 CORE_AMD64_TAG ?= infra-amd64
 CORE_ARM64_TAG ?= infra-arm64
-CORE_BASE_AMD64 ?= rasprover_ros_base:dev-amd64
-CORE_BASE_ARM64 ?= rasprover_ros_base:jazzy-arm64
+CORE_BASE_AMD64 ?= rasprover_ros_grpc_base:dev-amd64
+CORE_BASE_ARM64 ?= rasprover_ros_grpc_base:jazzy-arm64
 CORE_BUILD_PROGRESS ?= plain
 CORE_DOCKER ?= docker
 
@@ -80,7 +80,7 @@ create-core-package:
 		-v "$$(realpath ../ros2_ws/src):/workspace/ros2_ws/src" \
 		-w /workspace/ros2_ws/src \
 		--entrypoint bash \
-		rasprover_ros_base:dev-amd64 \
+		rasprover_ros_grpc_base:dev-amd64 \
 		-c 'source /opt/ros/jazzy/setup.bash && \
 		    ros2 pkg create rasprover_core \
 		      --build-type ament_cmake \

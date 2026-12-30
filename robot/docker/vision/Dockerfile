@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # Build context must be repository root.
-ARG ROS_BASE_IMAGE=rasprover_ros_base:jazzy-arm64
+ARG ROS_BASE_IMAGE=rasprover_ros_grpc_base:jazzy-arm64
 FROM ${ROS_BASE_IMAGE} AS builder
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 ENV DEBIAN_FRONTEND=noninteractive

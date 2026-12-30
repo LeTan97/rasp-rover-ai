@@ -3,7 +3,7 @@
 
 LIDAR_MK_DIR := $(dir $(lastword $(MAKEFILE_LIST)))
 LIDAR_DOCKERFILE ?= $(LIDAR_MK_DIR)Dockerfile
-LIDAR_BUILD_CONTEXT ?= ../..
+LIDAR_BUILD_CONTEXT ?= ../.
 LIDAR_IMAGE ?= rasprover_lidar
 LIDAR_AMD64_TAG ?= infra-amd64
 LIDAR_ARM64_TAG ?= infra-arm64

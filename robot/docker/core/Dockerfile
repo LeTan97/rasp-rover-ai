@@ -5,7 +5,7 @@
 #   --build-arg ROS_BASE_IMAGE=rasprover_ros_base:dev-amd64 \
 #   -f robot/docker/core/Dockerfile -t rasprover_core:dev-amd64 --load .
 
-ARG ROS_BASE_IMAGE=rasprover_ros_base:jazzy-arm64
+ARG ROS_BASE_IMAGE=rasprover_ros_grpc_base:jazzy-arm64
 FROM ${ROS_BASE_IMAGE} AS builder
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
