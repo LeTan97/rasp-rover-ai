@@ -23,15 +23,13 @@ ARM64_IMAGE := $(ROS_GRPC_BASE_NAME):$(ROS_GRPC_BASE_ARM64_TAG)
 
 base-grpc-help:
 	@printf '%s\n' \
-	  'RaspRover ROS base targets:' \
+	  'RaspRover ROS GRPC base targets:' \
 	  '  make build-ros-grpc-base-amd64   Build Intel/WSL development image (linux/amd64)' \
 	  '  make build-ros-grpc-base-arm64   Build Raspberry Pi image (linux/arm64)' \
 	  '  make build-ros-grpc-base-all     Build both architectures sequentially' \
 	  '  make inspect-ros-grpc-base-all  Print OS/architecture for both local images' \
 	  '  make test-ros-grpc-base-amd64   Smoke-test ROS and Cyclone DDS on WSL' \
-	  '' \
-	  'Optional overrides: DOCKER, ROS_GRPC_BASE_DOCKERFILE, BUILD_CONTEXT, BUILD_PROGRESS'
-
+	  '' 
 ros-grpc-check-docker:
 	@command -v $(DOCKER) >/dev/null 2>&1 || { echo 'ERROR: Docker CLI not found.' >&2; exit 1; }
 	@$(DOCKER) info >/dev/null 2>&1 || { echo 'ERROR: Docker daemon is unavailable.' >&2; exit 1; }

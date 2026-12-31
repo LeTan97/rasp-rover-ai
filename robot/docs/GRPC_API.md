@@ -255,6 +255,21 @@ Use SI units unless explicitly documented otherwise.
 
 Camera dimensions are measured in pixels.
 
+### 4.1 P0 Turn Correlation
+
+`Header.turn_id = 7` identifies one conversation turn in a session; `Header.turn_epoch = 8` is a positive, monotonically increasing generation number per session. Existing Header fields 1–6 are unchanged. Zero/empty indicates legacy/unset and cannot authorize cancellable turn work in strict mode. `trace_id` is not a turn identifier.
+
+AI Server assigns new turns and epochs; Gateway may cancel its currently assigned turn on barge-in but must not invent server epochs. Each turn-scoped outgoing `AudioChunk`, `AITextResponse`, `AudioPlaybackControl`, `ExpressionIntent`, `ExpressionResult`, `AudioPlaybackStatus`, and cancellation message must carry matching correlation data. `playback_id`/`intent_id`/`command_id` remain operation IDs, not turn IDs. A turn may own multiple operations.
+
+### 4.2 Stale-Response Rejection
+
+Before enqueuing, forwarding, playing or executing any turn-scoped item, validate session, turn, epoch, expiry and authorization against the local active registry. Reject unknown, cancelled, older-epoch, expired or wrong-session work. Check again immediately before audio playback and Core expression dispatch. Purge stale bounded queues on cancellation; late LLM/TTS chunks and acknowledgments must never revive an invalidated turn. New sessions after reconnect require fresh authorization; do not replay media or physical actions.
+
+### 4.3 Compatibility
+
+Never reuse field numbers, renumber existing enum values, or change existing field meanings. Use `reserved` for removed fields and new package versions for breaking changes. Unknown-field compatibility alone does not imply that an old peer supports cancellation: negotiate/require capabilities or disable the feature safely.
+
+
 ## 5. Protobuf Directory Structure
 
 Recommended structure:
@@ -297,6 +312,10 @@ message Header {
   google.protobuf.Timestamp timestamp = 5;
 
   string trace_id = 6;
+  // Zero/empty means legacy uncorrelated event. Never use trace_id as turn identity.
+  string turn_id = 7;
+  // Monotonically increasing within a session. Zero means legacy/unset.
+  uint64 turn_epoch = 8;
 }
 
 enum Status {
@@ -495,6 +514,18 @@ message AudioPlaybackStatus {
   string message = 3;
 
   uint64 samples_played = 4;
+  // Explicit terminal/intermediate outcome; Status alone is insufficient.
+  PlaybackState playback_state = 5;
+  Header header = 6;
+}
+enum PlaybackState {
+  PLAYBACK_STATE_UNSPECIFIED = 0;
+  PLAYBACK_STATE_QUEUED = 1;
+  PLAYBACK_STATE_PLAYING = 2;
+  PLAYBACK_STATE_COMPLETED = 3;
+  PLAYBACK_STATE_CANCELLED = 4;
+  PLAYBACK_STATE_FAILED = 5;
+  PLAYBACK_STATE_EXPIRED = 6;
 }
 ```
 
@@ -646,6 +677,8 @@ message RobotCommand {
     StopCommand stop = 11;
     GimbalCommand gimbal = 12;
     LightCommand light = 13;
+    ExpressionIntent expression = 14;
+    ExpressionCancel cancel_expression = 15;
   }
 }
 ```
@@ -751,7 +784,17 @@ enum ExpressionKind {
   EXPRESSION_LOOK_AT_SPEAKER = 7;
   EXPRESSION_RETURN_NEUTRAL = 8;
 }
-
+// Per-intent execution status, NOT Core's global expressive mode.
+enum ExpressionState {
+  EXPRESSION_STATE_UNSPECIFIED = 0;
+  EXPRESSION_STATE_ACCEPTED = 1;
+  EXPRESSION_STATE_EXECUTING = 2;
+  EXPRESSION_STATE_COMPLETED = 3;
+  EXPRESSION_STATE_REJECTED = 4;
+  EXPRESSION_STATE_FAILED = 5;
+  EXPRESSION_STATE_CANCELLED = 6;
+  EXPRESSION_STATE_EXPIRED = 7;
+}
 message ExpressionIntent {
   Header header = 1;
   string intent_id = 2;
@@ -766,18 +809,6 @@ message ExpressionCancel {
   string intent_id = 2;
   string reason = 3;
 }
-
-enum ExpressionState {
-  EXPRESSION_STATE_UNSPECIFIED = 0;
-  EXPRESSION_STATE_ACCEPTED = 1;
-  EXPRESSION_STATE_EXECUTING = 2;
-  EXPRESSION_STATE_COMPLETED = 3;
-  EXPRESSION_STATE_REJECTED = 4;
-  EXPRESSION_STATE_FAILED = 5;
-  EXPRESSION_STATE_CANCELLED = 6;
-  EXPRESSION_STATE_EXPIRED = 7;
-}
-
 message ExpressionResult {
   Header header = 1;
   string intent_id = 2;
@@ -897,6 +928,31 @@ message SessionStarted {
 
   google.protobuf.Timestamp server_time = 4;
 }
+// A turn-scoped cancellation request; no implicit E-Stop or global motion cancellation.
+message ConversationCancel {
+  Header header = 1;
+  string cancel_id = 2;
+  string turn_id = 3;
+  uint64 turn_epoch = 4;
+  string reason = 5;
+}
+enum ConversationCancelState {
+  CONVERSATION_CANCEL_STATE_UNSPECIFIED = 0;
+  CONVERSATION_CANCEL_STATE_ACCEPTED = 1;
+  CONVERSATION_CANCEL_STATE_COMPLETED = 2;
+  CONVERSATION_CANCEL_STATE_ALREADY_COMPLETED = 3;
+  CONVERSATION_CANCEL_STATE_NOT_FOUND = 4;
+  CONVERSATION_CANCEL_STATE_REJECTED = 5;
+  CONVERSATION_CANCEL_STATE_FAILED = 6;
+}
+message ConversationCancelResult {
+  Header header = 1;
+  string cancel_id = 2;
+  string turn_id = 3;
+  uint64 turn_epoch = 4;
+  ConversationCancelState state = 5;
+  string reason = 6;
+}
 ```
 
 The AI Server assigns a session ID when a session is successfully created.
@@ -919,6 +975,11 @@ message GatewayMessage {
     AudioInputControl audio_control = 6;
 
     string heartbeat = 7;
+    VoiceDirectionEvent voice_direction = 8; // FUTURE ONLY
+    ExpressionResult expression_result = 9;
+    AudioPlaybackStatus audio_playback_status = 10;
+    ConversationCancelResult conversation_cancel_result = 11;
+    ConversationCancel conversation_cancel = 12; // Gateway-initiated interruption
   }
 }
 ```
@@ -926,21 +987,20 @@ message GatewayMessage {
 ### 11.4. AI-to-Gateway Messages
 
 ```protobuf
+
 message AIMessage {
   oneof payload {
     SessionStarted session_started = 1;
-
     AudioChunk audio_output = 2;
-
     RobotCommand robot_command = 3;
-
     CommandResult command_update = 4;
-
     AudioPlaybackControl playback_control = 5;
-
     AITextResponse text_response = 6;
-
     ServerEvent server_event = 7;
+    ExpressionIntent expression_intent = 8;
+    ExpressionCancel expression_cancel = 9;
+    ConversationCancel conversation_cancel = 10;
+    ConversationCancelResult conversation_cancel_result = 11;
   }
 }
 
@@ -952,6 +1012,7 @@ message AITextResponse {
   string language = 3;
 
   bool final = 4;
+  Header header = 5;
 }
 
 message AudioPlaybackControl {
@@ -960,6 +1021,7 @@ message AudioPlaybackControl {
   bool interrupt_current = 2;
 
   bool end_playback = 3;
+  Header header = 4;
 }
 
 message ServerEvent {
@@ -987,7 +1049,27 @@ The AI Server may send multiple response messages for one user interaction.
 Audio chunks must preserve their ordering.
 
 Image and telemetry events may be interleaved with audio messages.
+### 11.1 Session Lifecycle
 
+Gateway opens `AISessionService.Connect(stream GatewayMessage) returns (stream AIMessage)`. Gateway sends `SessionStart`; AI Server assigns `SessionStarted.session_id`. One active session per robot is the initial design. Audio ordering must be preserved; image and telemetry may interleave. `SessionStarted` is the only source of authoritative session identity. Multiple response messages may belong to one turn.
+
+### 11.2 P0 Conversation Cancellation Semantics
+
+`ConversationCancel` is scoped to a `(robot_id, session_id, turn_id, turn_epoch)` and identified by `cancel_id`. It does **not** automatically cancel unrelated manual actions, motion commands or E-Stop. The AI Server and Gateway each maintain bounded operation registries mapping a turn to LLM/TTS, playback and expression IDs.
+
+**Gateway-initiated barge-in:** Gateway locally stops playback and invalidates the active turn immediately, forwards cancellation to Core for any associated expression, and sends `GatewayMessage.conversation_cancel` to AI Server. Server invalidates the turn, stops LLM/TTS and returns `AIMessage.conversation_cancel_result`.
+
+**Server-initiated stop:** Server locally stops generation/TTS, invalidates the turn, sends `AIMessage.conversation_cancel`; Gateway stops playback/queues, cancels associated Core expressions via robot-local RPC, then sends `GatewayMessage.conversation_cancel_result`.
+
+**Results:** `ACCEPTED` only means recognized, not downstream completion. `COMPLETED` requires locally stopped work and reconciled downstream outcome. `ALREADY_COMPLETED`, `NOT_FOUND`, `REJECTED`, `FAILED` are explicit terminal outcomes. Duplicate `cancel_id` is idempotent; different cancel IDs for the same turn cannot restart work. Late completion cannot revive cancellation. If Core is unavailable, report failure/unknown, not successful physical cancellation. Cancellation should not wait for a remote acknowledgment before local suppression.
+
+**Core routing:** `ExpressionCancel` is forwarded using `RobotCommand.cancel_expression` and its distinct `command_id`, or `RobotCommandService.CancelCommand` using the original command ID when appropriate. Core validates both, arbitrates, and applies safe neutral/hold fallback. Never bypass Core by directly writing UART or servo values. E-Stop remains independent and higher priority.
+
+**Disconnect:** Invalidate old turn work locally, stop/suppress playback and expressions as safely possible, and do not replay on reconnect. A new session requires new IDs and authorization. Acknowledgments are observations, not permission to continue stale actions.
+
+### 11.3 P1 Playback Lifecycle
+
+Gateway emits `GatewayMessage.audio_playback_status=10` with `AudioPlaybackStatus.header` correlation and explicit `PlaybackState`: `QUEUED`, `PLAYING`, `COMPLETED`, `CANCELLED`, `FAILED`, `EXPIRED`. Existing `Status` remains a generic operation status. `samples_played` is progress, not proof of audibility. `AudioPlaybackControl` alone is not proof of a stopped speaker.
 ## 12. Image Delivery Strategy
 
 The default implementation uses Vision's gRPC streaming service.
@@ -1049,73 +1131,22 @@ The Gateway must handle temporary AI Server disconnections without blocking micr
 
 ## 14. Command Execution and Safety
 
-This section defines mandatory safety behavior.
+Core is the final physical authority. It validates command type/ID, expiration, velocity/duration limits, hardware availability, E-Stop, current safety state, command conflicts, manual priority, and gimbal/LED capabilities. `SubmitCommand` acceptance is not physical completion; final `CommandResult` must be reported separately. Core keeps a bounded deduplication record of `command_id` and returns known status on retries without re-execution.
 
-### 14.1. Authority
+- `VelocityCommand` uses m/s and rad/s; `duration_ms` is bounded. Core deadman/watchdog remains independent of network. Network loss cannot sustain motion.
+- `StopCommand` has higher priority than normal motion. E-Stop is local, latched as specified in robot safety documentation, and does not require an AI session.
+- `GimbalCommand` carries degrees; convert to calibrated ROS/hardware units at Core. Do not assume mechanical range or measured servo position.
+- `LightCommand` IO4/IO5 must be validated against firmware/wiring; continuous PWM dimming is unverified. IO5 is connected to a physical light; IO4 mapping requires verification.
+- `RobotCommand.timeout_ms` limits acceptance age. Reject expired commands; no physical replay on reconnect.
+- `CancelCommand` applies to the identified physical command, not every command in the conversation. If execution status is unknown, query by original command ID; report unknown rather than assuming success.
 
-Core is the final authority for physical robot actions.
+### 14.1 Expression Execution vs Mode
 
-The AI Server proposes actions.
+Existing protobuf `ExpressionState` is **per-intent execution status** (`ACCEPTED`, `EXECUTING`, `COMPLETED`, `REJECTED`, `FAILED`, `CANCELLED`, `EXPIRED`). Do not rename/renumber it in v1.
 
-The Gateway transports actions.
+`RobotExpressionMode` is a **Core-internal conceptual behavior mode** (provisional `IDLE`, `LISTENING`, `THINKING`, `SPEAKING`, `ATTENDING`, `ERROR`), not a new protobuf enum. AI Server's `ConversationState` is a separate dialogue state machine. They need not match; Core may reject a gesture while the conversation continues. Only Core's actual acknowledgment establishes expression execution status.
 
-Core validates and executes permitted actions.
-
-### 14.2. Command Validation
-
-Before execution, Core must validate:
-
-1. Command type.
-2. Command ID.
-3. Command expiration.
-4. Velocity limits.
-5. Duration limits.
-6. Hardware availability.
-7. Emergency stop state.
-8. Current safety state.
-9. Command conflicts.
-
-Invalid commands must be rejected with an explanatory result.
-
-### 14.3. Motion Timeout
-
-Velocity commands must have bounded execution duration.
-
-Core must stop or safely neutralize motion when:
-
-- The requested duration expires.
-- The local command watchdog expires.
-- An emergency stop is activated.
-- Hardware communication becomes invalid.
-- A critical safety condition occurs.
-
-The local watchdog must not depend on the AI Server or Cloud connection.
-
-### 14.4. Command Idempotency
-
-Every physical command must have a unique `command_id`.
-
-Core must maintain a bounded record of recently processed command IDs.
-
-If a duplicate command is received:
-
-- Do not execute it again.
-- Return the known command status if available.
-
-The Gateway must not automatically replay physical commands after reconnecting.
-
-If the execution status of a command is unknown, the Gateway must query Core using the original command ID.
-
-If Core cannot confirm the status, the Gateway must report the result as unknown rather than assuming success.
-
-### 14.5. Emergency Stop
-
-Emergency stop must be handled locally by Core.
-
-It must not require an active AI session.
-
-An AI-generated stop request is permitted, but the local emergency stop mechanism must have higher priority.
-
+Proposed high-level intents are `idle`, `listen`, `think`, `speak`, `acknowledge`, `nod`, `look_at_speaker`, `return_neutral`. `intensity` is advisory [0,1], not hardware PWM. ReSpeaker DoA is absent: `look_at_speaker` must be rejected as unavailable. Other gestures/LED patterns remain disabled until approved hardware calibration and physical testing. Priority: E-Stop/safety > manual > task-critical camera > speaker orientation > gestures > idle.
 ## 15. Connection Management
 
 ### 15.1. Reconnection

@@ -15,6 +15,7 @@ enum ExpressionKind {
   EXPRESSION_LOOK_AT_SPEAKER = 7;
   EXPRESSION_RETURN_NEUTRAL = 8;
 }
+// Per-intent execution status, NOT Core's global expressive mode.
 enum ExpressionState {
   EXPRESSION_STATE_UNSPECIFIED = 0;
   EXPRESSION_STATE_ACCEPTED = 1;

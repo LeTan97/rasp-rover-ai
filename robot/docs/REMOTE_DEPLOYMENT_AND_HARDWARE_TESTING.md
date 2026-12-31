@@ -130,7 +130,7 @@ The emergency stop mechanism must be implemented independently of the AI decisio
 
 The Raspberry Pi is the ARM64 runtime environment.
 
-The development PC is responsible for building and preparing deployment artifacts.
+The development PC wsl redhat amd64 is responsible for building and preparing deployment artifacts.
 
 Expected deployment components:
 
@@ -146,11 +146,9 @@ The AI Server and its inference services run on the development PC or designated
 
 Claude Code should use the existing SSH configuration and host alias. Do not hardcode SSH passwords, private keys, tokens, or other credentials in this repository.
 
-SSH host alias:
+the current SSH host alias:
 
 `rasp`
-
-The actual alias must be read from the user's SSH configuration.
 
 ## 5. Deployment Workflow
 
@@ -158,26 +156,22 @@ The actual alias must be read from the user's SSH configuration.
 
 Build Docker images for the Raspberry Pi architecture.
 
-Example:
+use Makefile that is located at workspace robot/Makefile
+run make help to discover the current available command
 
 ```bash
-docker buildx build \
-  --platform linux/arm64 \
-  -t rasprover_core:latest \
-  --load \
-  -f robot/docker/core/Dockerfile \
-  .
+cd robot && make help
 ```
 
-Use the actual Dockerfile paths defined by the repository.
 
 Build shared dependencies before dependent images:
 
 1. `rasprover_ros_base`
-2. `rasprover_core`
-3. `rasprover_vision`
-4. `rasprover_lidar`
-5. `rasprover_ai_gateway`
+2. `rasprover_ros_grpc_base`
+3. `rasprover_core`
+4. `rasprover_vision`
+5. `rasprover_lidar`
+6. `rasprover_ai_gateway`
 
 Run available software tests before deployment.
 
@@ -189,12 +183,14 @@ Raspberry Pi can be ssh by the following command:
 ```bash
 ssh rasp
 ```
+If ssh command fails, ask the user to repair and continue working after user confirmation.
+
 Images may be exported, compressed, transferred over SSH, and loaded on the Raspberry Pi.
 
 Example:
 
 ```bash
-docker save rasprover_core:latest \
+docker save rasprover_core:jazzy-arm64 \
   | gzip \
   | ssh rasp 'gunzip | docker load'
 ```
@@ -308,7 +304,7 @@ If approval is denied, unavailable, or unclear, do not execute the operation.
 
 Automatic checks:
 
-- Check `/dev/video*`.
+- Check device that was determined in docker compose file.
 - Inspect device permissions.
 - Check whether the camera driver is available.
 - Check the Vision container status.
@@ -414,7 +410,7 @@ Do not rely solely on Claude Code remembering the instructions in this document.
 Recommended implementation:
 
 - Separate software deployment commands from hardware test commands.
-- Use a deployment script or tool wrapper for SSH and Docker operations.
+- Use a deployment script or tool wrapper for SSH and Docker operations(using Makefile of bash script).
 - Use a dedicated hardware-test interface for physical operations.
 - Require an explicit approval token or approval response before executing a hardware operation.
 - Validate the approved operation and parameters at execution time.

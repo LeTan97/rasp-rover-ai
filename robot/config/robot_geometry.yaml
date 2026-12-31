@@ -1,0 +1,72 @@
+# All dimensions are in meters.
+# All angles are in radians.
+# All positions and orientations are relative
+# to the declared parent_frame.
+
+robot:
+  length: 0.18291
+  width: 0.17240
+  height: 0.25425
+
+odometry:
+  wheel_radius: 0.040
+  wheel_separation: 0.130
+  wheel_base: 0.098
+  wheel_separation_effective: 0.130
+
+lidar:
+  model: "D500"
+  length: 0.038
+  width: 0.038
+  height: 0.033
+
+  parent_frame: "base_link"
+  child_frame: "laser_frame"
+
+  x: 0.040
+  y: 0.000
+  z: 0.140
+  roll: 0.0
+  pitch: 0.0
+  yaw: 0.0
+
+pan:
+  parent_frame: "base_link"
+  child_frame: "pan_link"
+
+  x: -0.020
+  y: 0.000
+  z: 0.169
+  roll: 0.0
+  pitch: 0.0
+  yaw: 0.0
+
+  joint_name: "pan_joint"
+  joint_type: "revolute"
+  axis: [0.0, 0.0, 1.0]
+
+tilt:
+  parent_frame: "pan_link"
+  child_frame: "tilt_link"
+
+  x: -0.010
+  y: 0.000
+  z: 0.0442
+  roll: 0.0
+  pitch: 0.0
+  yaw: 0.0
+
+  joint_name: "tilt_joint"
+  joint_type: "revolute"
+  axis: [0.0, 1.0, 0.0]
+
+camera:
+  parent_frame: "tilt_link"
+  child_frame: "camera_link"
+
+  x: 0.030
+  y: 0.000
+  z: 0.000
+  roll: 0.0
+  pitch: 0.0
+  yaw: 0.0

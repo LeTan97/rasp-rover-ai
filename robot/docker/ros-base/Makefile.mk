@@ -27,9 +27,7 @@ base-help:
 	  '  make build-ros-base-all     Build both architectures sequentially' \
 	  '  make inspect-ros-base-all  Print OS/architecture for both local images' \
 	  '  make test-ros-base-amd64   Smoke-test ROS and Cyclone DDS on WSL' \
-	  '' \
-	  'Optional overrides: DOCKER, ROS_BASE_DOCKERFILE, BUILD_CONTEXT, BUILD_PROGRESS'
-
+	  '' 
 check-docker:
 	@command -v $(DOCKER) >/dev/null 2>&1 || { echo 'ERROR: Docker CLI not found.' >&2; exit 1; }
 	@$(DOCKER) info >/dev/null 2>&1 || { echo 'ERROR: Docker daemon is unavailable.' >&2; exit 1; }

@@ -26,9 +26,8 @@ lidar-help:
 	  '  make build-lidar-all      Build both platforms sequentially' \
 	  '  make inspect-lidar-all    Verify both image architectures' \
 	  '  make test-lidar-amd64     Smoke-test ROS environment (no hardware)' \
-	  '  make create-lidar-package Create ROS 2 package once on WSL' \
-	  '' \
-	  'Optional overrides: LIDAR_BUILDER, LIDAR_PACKAGE, LIDAR_BUILD_PROGRESS'
+	  '  make create-lidar-package Create initial LiDAR package in development environment' \
+	  '' 
 
 lidar-check:
 	@test -f "$(LIDAR_DOCKERFILE)" || { echo 'ERROR: missing $(LIDAR_DOCKERFILE)' >&2; exit 1; }

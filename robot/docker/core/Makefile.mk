@@ -19,12 +19,14 @@ CORE_DOCKER ?= docker
 
 core-help:
 	@printf '%s\n' \
+	  'RaspRover Core targets:' \
 	  '  make build-core-amd64    Build Core infrastructure for WSL Intel' \
 	  '  make build-core-arm64    Build Core infrastructure for Raspberry Pi 5' \
 	  '  make build-core-all      Build both platforms sequentially' \
 	  '  make inspect-core-all    Verify both image architectures' \
 	  '  make test-core-amd64     Run ROS CLI smoke test without hardware' \
-	  '  make create-core-package   Create core package in development environment' 
+	  '  make create-core-package   Create initial core package in development environment' \
+	  ''
 
 
 core-check:

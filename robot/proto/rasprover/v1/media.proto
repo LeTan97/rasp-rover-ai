@@ -60,4 +60,16 @@ message AudioPlaybackStatus {
   Status status = 2;
   string message = 3;
   uint64 samples_played = 4;
+  // Explicit terminal/intermediate outcome; Status alone is insufficient.
+  PlaybackState playback_state = 5;
+  Header header = 6;
+}
+enum PlaybackState {
+  PLAYBACK_STATE_UNSPECIFIED = 0;
+  PLAYBACK_STATE_QUEUED = 1;
+  PLAYBACK_STATE_PLAYING = 2;
+  PLAYBACK_STATE_COMPLETED = 3;
+  PLAYBACK_STATE_CANCELLED = 4;
+  PLAYBACK_STATE_FAILED = 5;
+  PLAYBACK_STATE_EXPIRED = 6;
 }

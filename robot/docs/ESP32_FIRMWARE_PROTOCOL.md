@@ -48,31 +48,34 @@ The Raspberry Pi repository is reference material only. The production robot sof
 | Gimbal tilt reference range | -30° to +90° |
 | Wheel feedback | Left and right encoder fields |
 | Battery feedback | Voltage field `v` |
+| Encoder counts per revolution | 2100 pulse |
+| Wheel diameter | 0.0800 m |
+
+- IMU use Adafruit ICM-20948 sensor:
+    Sensor	Variables	Measurement unit	Description
+    Accelerometer	ax, ay, az	m/s²	Linear acceleration along X, Y, Z axes
+    Gyroscope	gx, gy, gz	rad/s	Angular velocity around X, Y, Z axes
+    Magnetometer	mx, my, mz	µT	Magnetic field along X, Y, Z axes
+    Temperature	temp	°C	Sensor temperature
+    Roll	icm_roll	Degree (°)	Rotation around X-axis
+    Pitch	icm_pitch	Degree (°)	Rotation around Y-axis
+    Yaw	icm_yaw	Degree (°)	Rotation around Z-axis
+
+- Heartbeat max time is 3000 ms. If heartbeat doesn't receive, it will automatically stop wheels.
+- Firmware feedback frequency is set by command ID `CMD_FEEDBACK_FLOW_INTERVAL	142`
 
 The IO5 output is physically connected to a robot light.
 
 The manufacturer Raspberry Pi reference implementation identifies IO5 as `head_light_status` and IO4 as `base_light_status`.
 
+- Actual Gimbal Mechanical Limits:
+  Axis |	Minimum angle |	Maximum angle |	Total angular range
+  PAN	|-180° |	+180° |	360°
+  TILT |	-30° |	+90° |	120°
+
 Do not assume that these software labels fully describe the physical LED placement without hardware verification.
 
 ### 1.4. Unverified Hardware Parameters
-
-The following parameters must be verified before production use:
-
-- Encoder counts per revolution.
-- Encoder measurement units and scaling.
-- Wheel diameter and effective rolling circumference.
-- Wheel separation.
-- IMU measurement units.
-- IMU coordinate frame and axis orientation.
-- IMU calibration and bias handling.
-- Actual gimbal mechanical limits.
-- Exact physical mapping of IO4.
-- Battery chemistry and safe voltage limits.
-- Firmware feedback frequency.
-- Firmware watchdog and heartbeat behavior.
-
-Do not invent or hardcode these values.
 
 Keep uncertain hardware parameters configurable until verified.
 ## 1. Overview
@@ -145,6 +148,9 @@ Do not assume manufacturer audio configuration is directly compatible with Ubunt
 
 ## 3. Hardware Architecture
 
+
+The ESP32 remains responsible for direct hardware interaction:
+
 | Component | Responsibility |
 |---|---|
 | Raspberry Pi 5 | ROS2 execution and upper-level robot control |
@@ -154,13 +160,12 @@ Do not assume manufacturer audio configuration is directly compatible with Ubunt
 | IMU | Inertial measurements |
 | Battery monitoring circuit | Battery voltage acquisition |
 | Pan-tilt servos | Camera orientation control |
+
+
+The Raspberry Pi must communicate with the ESP32 through the documented serial protocol. It remains responsible for following hardware interactions:
 | USB camera | Visual perception |
 | Microphone | Audio capture |
 | Speaker | Audio playback |
-
-The ESP32 remains responsible for direct hardware interaction.
-
-The Raspberry Pi must communicate with the ESP32 through the documented serial protocol.
 
 ## 4. UART Communication
 

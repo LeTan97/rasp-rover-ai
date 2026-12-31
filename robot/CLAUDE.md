@@ -8,7 +8,7 @@ The onboard subsystem runs on Waveshare RaspRover PT Pi 5, Raspberry Pi 5 (4 GB)
 
 - Core exclusively owns the ESP32 UART (`/dev/ttyAMA0`, initially 115200 baud, newline-delimited JSON). Only `rasprover_bridge` opens it.
 - Vision exclusively owns the 5 MP, 175-degree USB camera (initially `/dev/video0`, 640x480, 20 FPS, MJPG where available, JPEG quality 80).
-- LiDAR exclusively owns the installed D500 USB serial endpoint. Physical path: D500 UART TTL -> Audio Driver Board UART-to-USB -> Raspberry Pi USB -> Linux serial interface -> LiDAR container. Initial baud: 230400. The Linux node, driver, firmware, scans and mounting transform are not verified. Do not assume `/dev/ttyUSB0`.
+- LiDAR exclusively owns the installed D500 USB serial endpoint. Physical path: D500 UART TTL -> Audio Driver Board UART-to-USB -> Raspberry Pi USB -> Linux serial interface -> LiDAR container. Initial baud: 230400. The Linux node, driver, firmware, scans and mounting transform are not verified. 
 - AI Gateway exclusively owns microphone/speaker audio: Waveshare SSS1629A5 USB audio codec, APA2068 amplifier and onboard microphone/speaker. ReSpeaker XVF3800 is future hardware, not installed or validated.
 - ESP32 provides wheel PID, encoder, ICM20948 IMU, INA219 battery telemetry, ST3215 bus servos, OLED and hardware-specific functions. The chassis is 4WD with a 2-DOF pan-tilt and 3S Li-ion battery.
 - Never grant another container access to the ESP32 UART or LiDAR serial endpoint. Use minimum necessary device mappings and permissions, not privileged mode by default.
@@ -26,7 +26,7 @@ Four Docker Compose application services are required:
 
 `rasprover_ros_base` inherits `ros:jazzy-ros-base` and contains common ROS 2 dependencies. `rasprover_ros_grpc_base` inherits `rasprover_ros_base` and adds gRPC C++ and Protocol Buffers build/runtime dependencies for Core and Vision. It is a build image, **not** a fifth application container. Keep OpenCV/V4L2 in Vision only and D500 driver/transport dependencies in LiDAR only. AI Gateway does not install ROS 2 or `rclpy` by default.
 
-`robot/docs/DOCKER_BASE_IMAGE.md` is authoritative for image/dependency boundaries; `robot/docs/GRPC_API.md` is the proposed API design; `robot/proto/` contains canonical wire schemas when implemented. Preserve existing repository paths; add `robot/docker/ros-grpc-base/Dockerfile` and its Makefile fragment as needed. Validate the actual tree before writing build scripts.
+`robot/docs/DOCKER_BASE_IMAGE.md` is authoritative for image/dependency boundaries; `robot/docs/GRPC_API.md` is the proposed API design; `robot/proto/` contains canonical wire schemas when implemented. Preserve existing repository paths;`robot/docs/REMOTE_DEPLOYMENT_AND_HARDWARE_TESTING.md` is for build and deployment process.
 
 Use Cyclone DDS and `ROS_DOMAIN_ID=42` for Core, Vision and LiDAR. Initially use host networking for these ROS services when needed for DDS discovery; verify IPC/shared-memory behavior. If AI Gateway is bridge-networked, host-networked service names may not resolve. Configure reachable, access-restricted local gRPC addresses; do not expose listeners to the LAN without authorization.
 
@@ -67,7 +67,7 @@ ROS 2 Jazzy / Cyclone DDS / ROS_DOMAIN_ID=42 stays on the Pi.
 - Core gRPC must not publish directly to `/cmd_vel_safe` or `/gimbal_cmd_safe` or bypass the Safety Node. Only Core's UART bridge issues ESP32 commands.
 - The Gateway-to-AI-Server link uses bidirectional gRPC streaming and TLS. Separate bounded media/control queues or streams where necessary; prioritize cancellation, acknowledgments and safety-related status over video. Do not queue stale physical commands for replay after reconnect.
 - The exact gRPC server/client roles, service methods, protobuf messages, authentication, cancellation, deadlines and reconnect behavior must be checked against `robot/docs/GRPC_API.md` and `robot/proto/` before implementation. Do not invent wire fields or assume documented ports are running.
-- Native AI Server services may use their approved internal APIs; do not introduce ROS 2 on the PC by default.
+- Native AI Server services may use their approved internal APIs; do not introduce ROS 2 on the PC.
 
 ## 5. ROS 2 Interfaces and Ownership
 
@@ -113,7 +113,17 @@ E-Stop requests immediate zero velocity, blocks further motion and stays latched
 
 ## 8. Odometry, TF2 and Vision
 
-Four-wheel skid-steer initial tire diameter 80 mm and track width approximately 172 mm require calibration. Compute odometry from validated wheel/IMU feedback; publish `/odom` and `odom -> base_link`. Expected hierarchy: `odom -> base_link -> {laser_frame, pan_link -> tilt_link -> camera_link}`. Publish fixed `base_link -> laser_frame` from one URDF/robot_state_publisher source. Prefer measured gimbal joint states; label estimates. Handle IMU yaw initialization, drift, wrapping and timestamps. Do not claim localization accuracy from wheel odometry alone.
+
+- All transforms in `robot/config/robot_geometry.yaml` are relative to
+  their declared parent_frame.
+- Never interpret component coordinates as absolute
+  coordinates in base_link unless explicitly specified.
+- Generate the URDF joint origin directly from the
+  component's relative position and orientation.
+- Use robot_state_publisher as the single source of
+  URDF-based transforms.
+- Do not publish duplicate static transforms.
+- Compute odometry from validated wheel/IMU feedback; publish `/odom` and `odom -> base_link`. Expected hierarchy: `odom -> base_link -> {laser_frame, pan_link -> tilt_link -> camera_link}`. Publish fixed `base_link -> laser_frame` from one URDF/robot_state_publisher source. Prefer measured gimbal joint states; label estimates. Handle IMU yaw initialization, drift, wrapping and timestamps. Do not claim localization accuracy from wheel odometry alone.
 
 Vision uses C++17 and V4L2/OpenCV CAP_V4L2. Default 640x480, 20 FPS, MJPG if supported, JPEG quality 80, no raw publication by default. Avoid unnecessary re-encoding, use bounded queues, accurate timestamps/frame IDs, drop stale frames, handle camera reconnect and device path changes. Vision's gRPC adapter forwards compressed JPEG without involving Core in bulk image transport.
 
@@ -121,7 +131,7 @@ Vision uses C++17 and V4L2/OpenCV CAP_V4L2. Default 640x480, 20 FPS, MJPG if sup
 
 D500 user-supplied expected specifications, not independently verified manufacturer limits: 360-degree scan; 16 packets/revolution (22.5 degrees each); 0.08-12.0 m range; 0.25 mm raw distance resolution (`dist_raw / 4.0`); approximately 5,000 points/s; nominal 6.2 Hz (5-8 Hz); approximately 800 points/revolution; approximately 0.45-degree angular resolution; UART TTL at initially 230400 baud; optically compensated angle, distance and intensity. Resolution does not imply accuracy.
 
-Provisional development-only `base_link -> laser_frame`: x=0, y=0, z=0.15 m; roll=pitch=yaw=0 rad. Calibration is required. Verify actual sensor origin, orientation, zero-angle direction and driver packet/checksum behavior before LiDAR-based motion protection. Use `LIDAR_HOST_DEVICE` for the verified host serial device, `LIDAR_DEVICE=/dev/lidar` in the container, and initial `LIDAR_BAUDRATE=230400`. Confirm any `/dev/serial/by-id/` mapping before Compose deployment.
+Provisional development-only `base_link -> laser_frame`. Calibration is required. Verify actual sensor origin, orientation, zero-angle direction and driver packet/checksum behavior before LiDAR-based motion protection. Use `LIDAR_DEVICE` for the verified host serial device, `LIDAR_DEVICE=/dev/lidar` in the container, and initial `LIDAR_BAUDRATE=230400`. 
 
 LiDAR publishes valid `/scan` messages and connection/validity/staleness/error diagnostics only. Core owns all safety decisions. Reject or safely stop motion modes dependent on unavailable valid scans. Validate blind zones, thresholds, scan age, braking latency and transform before enabling obstacle protection. Installation does not imply SLAM or autonomous navigation.
 
@@ -135,7 +145,7 @@ These features are not implemented or hardware validated. Core owns Expressive B
 
 Use deterministic cancellable states (`IDLE`, `LISTENING`, `THINKING`, `SPEAKING`, `ATTENDING`, `ERROR` as provisional names), monotonic timing, bounded queues, rate limits and safe neutral/hold fallback. Keep all unvalidated physical expression disabled by default.
 
-LED patterns may include steady, blink, double blink, breathing, pulse and fade, but verify stock `T:132` IO4/IO5 dimming and electrical limits; otherwise use on/off only. Use `/led_cmd` and Core UART path. Gimbal gestures use `/gimbal_cmd` -> safety -> `/gimbal_cmd_safe` -> UART; require calibrated ranges, measured/reference position, smooth bounded trajectories, cancellation and timeouts. Do not mix manual control, tracking and gestures.
+LED patterns may include steady, blink, double blink, breathing, pulse and fade, but verify stock `T:132` IO4/IO5 dimming and electrical limits. Use `/led_cmd` and Core UART path. Gimbal gestures use `/gimbal_cmd` -> safety -> `/gimbal_cmd_safe` -> UART; require calibrated ranges, measured/reference position, smooth bounded trajectories, cancellation and timeouts. Do not mix manual control, tracking and gestures.
 
 ReSpeaker XVF3800 is future hardware. AI Gateway owns audio/DoA/VAD acquisition when installed. DoA is an uncertain azimuth cue, not identity, range or elevation. Validate firmware, USB control interface, mounting orientation, zero angle, handedness, freshness, speech gating and TTS echo exclusion. Start with calibrated pan-only orientation; never infer tilt. Ignore ambiguous or stale cues.
 
@@ -145,15 +155,7 @@ Arbitration priority: (1) safety/E-Stop/hardware protection, (2) authorized manu
 
 Pi has 4 GB RAM. Avoid onboard LLM/STT/TTS/face inference, unnecessary copies, unbounded queues and raw camera streams. Keep D500 dependencies out of shared bases, OpenCV only in Vision and gRPC C++/Protobuf in `rasprover_ros_grpc_base`. Measure CPU, RAM, bandwidth and latency before raising rates.
 
-Build order: `rasprover_ros_base` -> `rasprover_ros_grpc_base` -> Core/Vision; LiDAR branches from `rasprover_ros_base`; AI Gateway branches from `python:3.12-slim`. Then validate Compose, ARM64 build, DDS, gRPC reachability, device isolation and health. Example ROS build/test commands:
-
-```bash
-source /opt/ros/jazzy/setup.bash
-cd /workspace/ros2_ws
-colcon build --symlink-install
-colcon test
-colcon test-result --verbose
-```
+Build order: `rasprover_ros_base` -> `rasprover_ros_grpc_base` -> Core/Vision; LiDAR branches from `rasprover_ros_base`; AI Gateway branches from `python:3.12-slim`. Then validate Compose, ARM64 build, DDS, gRPC reachability, device isolation and health. Build/test commands refer to `robot/docs/REMOTE_DEPLOYMENT_AND_HARDWARE_TESTING.md`. Command is now in `robot/Makefile`, us this as base, can modify or improve makefile files in development progress.
 
 Do not report hardware verification without actual approved hardware tests. Distinguish review, compilation, unit/integration testing, simulation and physical testing.
 

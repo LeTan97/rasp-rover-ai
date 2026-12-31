@@ -10,6 +10,10 @@ message Header {
   uint64 sequence_number = 4;
   google.protobuf.Timestamp timestamp = 5;
   string trace_id = 6;
+  // Zero/empty means legacy uncorrelated event. Never use trace_id as turn identity.
+  string turn_id = 7;
+  // Monotonically increasing within a session. Zero means legacy/unset.
+  uint64 turn_epoch = 8;
 }
 
 enum Status {

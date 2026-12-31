@@ -30,9 +30,8 @@ vision-help:
 	  '  make build-vision-all      Build both architectures sequentially' \
 	  '  make inspect-vision-all    Verify both local image architectures' \
 	  '  make test-vision-amd64     Smoke-test ROS environment (no camera access)' \
-	  '  make create-vision-package   Create vision package in development environment' \
-	  '' \
-	  'Optional overrides: VISION_BUILDER, VISION_PACKAGE, VISION_BUILD_PROGRESS'
+	  '  make create-vision-package   Create initial vision package in development environment' \
+	  '' 
 
 vision-check-docker:
 	@command -v $(VISION_DOCKER) >/dev/null 2>&1 || { echo 'ERROR: Docker CLI not found.' >&2; exit 1; }

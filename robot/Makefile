@@ -9,12 +9,16 @@ include docker/ai_gateway/Makefile.mk
 # Build Protobuf in a temporary AMD64 container for visual testing.
 # Output: robot/build/proto-test-amd64
 
-.PHONY: test-proto-amd64 clean-proto-amd64
+.PHONY: help test-compile-proto-amd64 clean-compiled-proto-amd64
+
+help: base-help base-grpc-help core-help vision-help lidar-help ai-gateway-help
+	@echo ""
+
 
 PROTO_TEST_OUTPUT := ./build/proto-test-amd64
 PROTO_TEST_IMAGE ?= rasprover_ros_base:dev-amd64
 
-test-proto-amd64:
+test-compile-proto-amd64:
 	@echo "Cleaning previous Protobuf build..."
 	@mkdir -p ./build
 	@rm -rf "$(PROTO_TEST_OUTPUT)"
@@ -33,9 +37,9 @@ test-proto-amd64:
 	@echo "Protobuf build completed: $(PROTO_TEST_OUTPUT)"
 	@find "$(PROTO_TEST_OUTPUT)" -type f
 
-clean-proto-amd64:
+clean-compiled-proto-amd64:
 	@rm -rf "$(PROTO_TEST_OUTPUT)"
 	@echo "Protobuf test build removed."
 
 test-docker-config:
-	cd docker && docker compose config
+	cd docker && docker compose --profile "*" config

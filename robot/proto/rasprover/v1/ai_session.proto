@@ -21,6 +21,31 @@ message SessionStarted {
   string message = 3;
   google.protobuf.Timestamp server_time = 4;
 }
+// A turn-scoped cancellation request; no implicit E-Stop or global motion cancellation.
+message ConversationCancel {
+  Header header = 1;
+  string cancel_id = 2;
+  string turn_id = 3;
+  uint64 turn_epoch = 4;
+  string reason = 5;
+}
+enum ConversationCancelState {
+  CONVERSATION_CANCEL_STATE_UNSPECIFIED = 0;
+  CONVERSATION_CANCEL_STATE_ACCEPTED = 1;
+  CONVERSATION_CANCEL_STATE_COMPLETED = 2;
+  CONVERSATION_CANCEL_STATE_ALREADY_COMPLETED = 3;
+  CONVERSATION_CANCEL_STATE_NOT_FOUND = 4;
+  CONVERSATION_CANCEL_STATE_REJECTED = 5;
+  CONVERSATION_CANCEL_STATE_FAILED = 6;
+}
+message ConversationCancelResult {
+  Header header = 1;
+  string cancel_id = 2;
+  string turn_id = 3;
+  uint64 turn_epoch = 4;
+  ConversationCancelState state = 5;
+  string reason = 6;
+}
 message GatewayMessage {
   oneof payload {
     SessionStart session_start = 1;
@@ -30,8 +55,11 @@ message GatewayMessage {
     CommandResult command_result = 5;
     AudioInputControl audio_control = 6;
     string heartbeat = 7;
-    VoiceDirectionEvent voice_direction = 8; // FUTURE ONLY: do not emit now
-    ExpressionResult expression_result = 9; // Core status forwarded to AI Server
+    VoiceDirectionEvent voice_direction = 8; // FUTURE ONLY
+    ExpressionResult expression_result = 9;
+    AudioPlaybackStatus audio_playback_status = 10;
+    ConversationCancelResult conversation_cancel_result = 11;
+    ConversationCancel conversation_cancel = 12; // Gateway-initiated interruption
   }
 }
 message AITextResponse {
@@ -39,11 +67,13 @@ message AITextResponse {
   string text = 2;
   string language = 3;
   bool final = 4;
+  Header header = 5;
 }
 message AudioPlaybackControl {
   string playback_id = 1;
   bool interrupt_current = 2;
   bool end_playback = 3;
+  Header header = 4;
 }
 message ServerEvent {
   string event_type = 1;
@@ -60,6 +90,8 @@ message AIMessage {
     ServerEvent server_event = 7;
     ExpressionIntent expression_intent = 8;
     ExpressionCancel expression_cancel = 9;
+    ConversationCancel conversation_cancel = 10;
+    ConversationCancelResult conversation_cancel_result = 11;
   }
 }
 service AISessionService {

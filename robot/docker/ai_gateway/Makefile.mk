@@ -24,9 +24,7 @@ ai-gateway-help:
 	  '  make build-ai-gateway-all     Build both architectures' \
 	  '  make inspect-ai-gateway-all   Check both image architectures' \
 	  '  make test-ai-gateway-amd64    Test Python/gRPC imports without hardware' \
-	  '' \
-	  'Optional: AI_GATEWAY_BUILDER, AI_GATEWAY_PYTHON_BASE, AI_GATEWAY_BUILD_PROGRESS'
-
+	  '' 
 ai-gateway-check:
 	@test -f "$(AI_GATEWAY_DOCKERFILE)" || { echo 'ERROR: missing $(AI_GATEWAY_DOCKERFILE)' >&2; exit 1; }
 	@$(AI_GATEWAY_DOCKER) info >/dev/null 2>&1 || { echo 'ERROR: Docker daemon unavailable' >&2; exit 1; }
